@@ -1,0 +1,27 @@
+# Build artifacts
+build/
+dist/
+*.apk
+*.idsig
+*.log
+
+# Large downloaded dictionary sources (not part of the source repo)
+data/raw/
+
+# Local screenshots (docs/ holds the images used in README)
+shots/
+
+# Private signing material
+tools/ciwen.keystore
+tools/chinglish.keystore
+*.keystore
+*.jks
+
+# Local icon source photo / fonts (the generated mipmap icons are committed)
+tools/assets/background.jpg
+tools/assets/avatar.jpg
+tools/assets/variants/
+tools/assets/DejaVuSans-Bold.ttf
+
+# SDK / emulator helper output
+tools/sdkmanager_list.txt

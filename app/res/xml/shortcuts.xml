@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutId="new_lookup"
+        android:shortcutLongLabel="@string/shortcut_lookup_long"
+        android:shortcutShortLabel="@string/shortcut_lookup">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="com.ciwen.app.MainActivity"
+            android:targetPackage="com.ciwen.app" />
+    </shortcut>
+</shortcuts>

@@ -1,0 +1,21 @@
+ChinGlish — 离线词典数据来源与许可
+========================================
+ECDICT
+  MIT License
+  https://github.com/skywind3000/ECDICT
+  Copyright (c) 2025 Linwei
+  用途：中文释义、考试/柯林斯/牛津标签、BNC/COCA 词频、词形变化（exchange）。
+
+ipa-dict（en_US）
+  MIT License
+  https://github.com/open-dict-data/ipa-dict
+  Copyright (c) 2016 dohliam
+  美式音标；派生自 cmudict-ipa（MIT, Copyright (c) 2016 Lingliang Zhang）。
+
+CC-CEDICT
+  CC BY-SA 4.0
+  https://www.mdbg.net/chinese/dictionary?page=cc-cedict
+  用途：中文词条 → 英文释义/拼音。
+  数据来自 MDBG 发布的 CC-CEDICT；引用作品 CEDICT © 1997-1998 Paul Andrew Denisowski。
+
+本文件随 App 一起分发；App 代码本身为个人使用项目。

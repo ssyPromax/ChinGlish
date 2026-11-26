@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dark palette -->
+    <color name="bg">#0E1116</color>
+    <color name="surface">#171C24</color>
+    <color name="surface2">#202836</color>
+    <color name="surface3">#2A3446</color>
+    <color name="text">#E8ECF3</color>
+    <color name="muted">#8D98AC</color>
+    <color name="faint">#5D687C</color>
+    <color name="accent">#4D8DFF</color>
+    <color name="accent_dark">#2F6BD8</color>
+    <color name="accent_soft">#1B2B47</color>
+    <color name="green">#43D18B</color>
+    <color name="danger">#FF7A7A</color>
+    <color name="divider">#232B39</color>
+    <color name="nav">#0E1116</color>
+
+    <!-- Markdown palette -->
+    <color name="md_code_bg">#121722</color>
+    <color name="md_code_fg">#9CDCFE</color>
+    <color name="md_link">#7FB0FF</color>
+    <color name="md_quote">#8D98AC</color>
+    <color name="md_rule">#3A465C</color>
+</resources>

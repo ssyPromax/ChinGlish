@@ -1,0 +1,1628 @@
+package com.ciwen.app;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.DialogInterface;
+import android.content.Intent;
+import android.content.res.Configuration;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.speech.tts.TextToSpeech;
+import android.text.Editable;
+import android.text.TextUtils;
+import android.text.TextWatcher;
+import android.view.Gravity;
+import android.view.LayoutInflater;
+import android.view.MenuItem;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.EditText;
+import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.PopupMenu;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+public class MainActivity extends Activity {
+    private static final int MAX_CONTEXT_MESSAGES = 16;
+    private static final String GITHUB_REPO_URL = "https://github.com/ssyPromax/ChinGlish";
+    private static final String GITHUB_RELEASES_API =
+            "https://api.github.com/repos/ssyPromax/ChinGlish/releases/latest";
+
+    private static final String SYSTEM_PROMPT =
+            "你是「ChinGlish」App 里的中英双语词典与语言学习助手。用户先用完全离线的本地词典查词，"
+                    + "需要更深入的解释时才向你提问。\n"
+                    + "请遵守：\n"
+                    + "1. 默认用简体中文回答；用户明确要求英文时用英文。\n"
+                    + "2. 直接给结果，不寒暄、不复述问题；释义、翻译、语法、造句都要准确、地道、简洁。\n"
+                    + "3. 当用户直接查询英文单词/短语，或要求词条详解时，严格按下面的纯文本结构输出：\n"
+                    + "   第一行：单词<Tab>音标<Tab>词形变化（如过去式/过去分词/现在分词、复数、比较级/最高级；没有则留空）；\n"
+                    + "   然后按词性分组：每个词性先写“词性. 中文释义”，下一行英文例句，再下一行中文翻译；"
+                    + "每个词性至少一个例句，义项差别明显时可多给一个；\n"
+                    + "   接着逐行列出固定搭配“搭配 中文释义”，每个搭配下面各给英文例句和中文翻译；\n"
+                    + "   最后写“易错点”编号列表；如果有近义词/反义词，另起一节编号列出。\n"
+                    + "   词条格式要求纯文本，不要使用 Markdown 列表符号，不要输出“//”注释，不要解释格式本身。\n"
+                    + "4. 其他问题可以使用少量 Markdown（粗体、列表、代码），不要堆砌标题。\n"
+                    + "5. 不确定的信息要明确说明，不要编造。";
+
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final List<ChatMessage> conversation = new ArrayList<>();
+    private ExecutorService worker;
+
+    private SettingsStore settings;
+    private DictionaryDb dict;
+    private DeepSeekClient deepSeek;
+    private TextToSpeech tts;
+    private boolean ttsReady;
+
+    private EditText input;
+    private ImageView sendButton;
+    private TextView emptyHint;
+    private TextView setupBanner;
+    private TextView btnMore;
+    private TextView btnTheme;
+    private TextView btnNewChat;
+    private TextView btnVocab;
+    private TextView btnHistory;
+    private ScrollView mainScroll;
+    private LinearLayout lookupPanel;
+    private LinearLayout chatContainer;
+    private LinearLayout chipRow;
+    private HorizontalScrollView chipScroll;
+
+    private String currentQuery = "";
+    private boolean dictReady;
+    private boolean dictionaryFailed;
+    private int lookupSeq;
+    private Runnable pendingLookup;
+    private boolean firstIntentHandled;
+
+    private DictionaryDb.Entry currentEntry;
+    private String chipContext;
+    private String chipKind;
+
+    private boolean streaming;
+    private boolean receivedContent;
+    private TextView streamingBubble;
+    private StringBuilder streamingText;
+    private long lastScrollAt;
+    private boolean pendingAutoKeyboard;
+
+    @Override
+    protected void attachBaseContext(Context newBase) {
+        boolean dark = SettingsStore.isDarkMode(newBase);
+        Configuration config = new Configuration(newBase.getResources().getConfiguration());
+        config.uiMode = (config.uiMode & ~Configuration.UI_MODE_NIGHT_MASK)
+                | (dark ? Configuration.UI_MODE_NIGHT_YES : Configuration.UI_MODE_NIGHT_NO);
+        super.attachBaseContext(newBase.createConfigurationContext(config));
+    }
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        setContentView(R.layout.activity_main);
+
+        settings = new SettingsStore(this);
+        deepSeek = new DeepSeekClient();
+        dict = new DictionaryDb(this, settings);
+        worker = Executors.newSingleThreadExecutor();
+
+        bindViews();
+        setupListeners();
+        updateThemeButton();
+        initTts();
+        loadDictionary();
+
+        boolean shared = handleIntent(getIntent());
+        updateSetupBanner();
+        refreshEmptyHint();
+        updateSendButton();
+
+        if (!shared) {
+            pendingAutoKeyboard = true;
+            input.requestFocus();
+        }
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus && pendingAutoKeyboard) {
+            pendingAutoKeyboard = false;
+            input.requestFocus();
+            handler.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    if (!isFinishing()) {
+                        showKeyboard();
+                    }
+                }
+            }, 150);
+        }
+    }
+
+    private void bindViews() {
+        input = findViewById(R.id.inputSearch);
+        sendButton = findViewById(R.id.btnSend);
+        emptyHint = findViewById(R.id.emptyHint);
+        setupBanner = findViewById(R.id.setupBanner);
+        btnMore = findViewById(R.id.btnMore);
+        btnTheme = findViewById(R.id.btnTheme);
+        btnNewChat = findViewById(R.id.btnNewChat);
+        btnVocab = findViewById(R.id.btnVocab);
+        btnHistory = findViewById(R.id.btnHistory);
+        mainScroll = findViewById(R.id.mainScroll);
+        lookupPanel = findViewById(R.id.lookupPanel);
+        chatContainer = findViewById(R.id.chatContainer);
+        chipRow = findViewById(R.id.chipRow);
+        chipScroll = findViewById(R.id.chipScroll);
+    }
+
+    private void setupListeners() {
+        input.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                currentQuery = s == null ? "" : s.toString().trim();
+                if (currentQuery.isEmpty()) {
+                    lookupSeq++;
+                    clearLookup();
+                    refreshEmptyHint();
+                } else {
+                    scheduleLookup();
+                }
+            }
+        });
+
+        input.setOnEditorActionListener(new TextView.OnEditorActionListener() {
+            @Override
+            public boolean onEditorAction(TextView v, int actionId, android.view.KeyEvent event) {
+                if (actionId == EditorInfo.IME_ACTION_SEND || actionId == EditorInfo.IME_ACTION_DONE) {
+                    if (!streaming) {
+                        sendCurrentInput();
+                    }
+                    return true;
+                }
+                return false;
+            }
+        });
+
+        sendButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (streaming) {
+                    stopStreaming();
+                } else {
+                    sendCurrentInput();
+                }
+            }
+        });
+
+        setupBanner.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showSettingsDialog();
+            }
+        });
+
+        btnMore.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showOverflowMenu();
+            }
+        });
+
+        btnTheme.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                settings.setDarkMode(!settings.isDarkMode());
+                recreate();
+            }
+        });
+
+        btnNewChat.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                newChat();
+            }
+        });
+
+        btnVocab.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showVocabDialog();
+            }
+        });
+
+        btnHistory.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showHistoryDialog();
+            }
+        });
+    }
+
+    private void updateThemeButton() {
+        boolean dark = settings.isDarkMode();
+        btnTheme.setText(dark ? "☀" : "☾");
+        btnTheme.setContentDescription(getString(
+                dark ? R.string.switch_to_light : R.string.switch_to_dark));
+    }
+
+    private void loadDictionary() {
+        emptyHint.setText(R.string.dict_loading);
+        worker.execute(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    dict.ensureReady();
+                    handler.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            dictReady = true;
+                            dictionaryFailed = false;
+                            refreshEmptyHint();
+                            if (!currentQuery.isEmpty()) {
+                                scheduleLookup();
+                            }
+                        }
+                    });
+                } catch (final Exception e) {
+                    handler.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            dictReady = false;
+                            dictionaryFailed = true;
+                            emptyHint.setText(getString(R.string.dict_error)
+                                    + (e.getMessage() == null ? "" : e.getMessage()));
+                            emptyHint.setVisibility(View.VISIBLE);
+                        }
+                    });
+                }
+            }
+        });
+    }
+
+    private void updateSetupBanner() {
+        setupBanner.setVisibility(settings.getApiKey().isEmpty() ? View.VISIBLE : View.GONE);
+    }
+
+    private void refreshEmptyHint() {
+        boolean hasLookup = lookupPanel.getVisibility() == View.VISIBLE
+                && lookupPanel.getChildCount() > 0;
+        boolean hasChat = chatContainer.getChildCount() > 0;
+        if (dictReady || hasLookup || hasChat) {
+            emptyHint.setVisibility(View.GONE);
+            return;
+        }
+        if (dictionaryFailed) {
+            emptyHint.setVisibility(View.VISIBLE);
+            return;
+        }
+        emptyHint.setText(R.string.dict_loading);
+        emptyHint.setVisibility(View.VISIBLE);
+    }
+
+    /** Returns true when launched with selected/shared text. */
+    private boolean handleIntent(Intent intent) {
+        if (intent == null) {
+            return false;
+        }
+        String shared = null;
+        String action = intent.getAction();
+        if (Intent.ACTION_SEND.equals(action)) {
+            shared = intent.getStringExtra(Intent.EXTRA_TEXT);
+        } else if (Intent.ACTION_PROCESS_TEXT.equals(action)) {
+            CharSequence text = intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT);
+            if (text != null) {
+                shared = text.toString();
+            }
+        }
+        if (shared != null && !shared.trim().isEmpty()) {
+            input.setText(shared.trim());
+            input.setSelection(input.getText().length());
+            handler.post(new Runnable() {
+                @Override
+                public void run() {
+                    hideKeyboard();
+                }
+            });
+            return true;
+        }
+        return false;
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        boolean shared = handleIntent(intent);
+        if (!shared) {
+            input.requestFocus();
+            showKeyboard();
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // Local dictionary lookup
+    // ---------------------------------------------------------------------
+
+    private void scheduleLookup() {
+        if (pendingLookup != null) {
+            handler.removeCallbacks(pendingLookup);
+        }
+        pendingLookup = new Runnable() {
+            @Override
+            public void run() {
+                performLookup(currentQuery);
+            }
+        };
+        handler.postDelayed(pendingLookup, 120);
+    }
+
+    private void performLookup(final String raw) {
+        final String query = raw == null ? "" : raw.trim();
+        if (query.isEmpty()) {
+            return;
+        }
+        final int seq = ++lookupSeq;
+        worker.execute(new Runnable() {
+            @Override
+            public void run() {
+                final LookupResult result = computeResult(query);
+                handler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (seq == lookupSeq && query.equals(currentQuery)) {
+                            renderResult(query, result);
+                        }
+                    }
+                });
+            }
+        });
+    }
+
+    private LookupResult computeResult(String query) {
+        LookupResult result = new LookupResult();
+        result.query = query;
+        if (!dictReady) {
+            result.type = LookupResult.LOADING;
+            return result;
+        }
+        if (containsChinese(query)) {
+            if (looksLikeChineseSentence(query)) {
+                result.type = LookupResult.SENTENCE;
+                return result;
+            }
+            List<DictionaryDb.ZhEntry> exact = dict.lookupZh(query, 10);
+            if (!exact.isEmpty()) {
+                result.type = LookupResult.ZH;
+                result.zhList = exact;
+                return result;
+            }
+            List<DictionaryDb.ZhEntry> suggestions = dict.suggestZh(query, 10);
+            if (!suggestions.isEmpty()) {
+                result.type = LookupResult.ZH_SUGGEST;
+                result.zhList = suggestions;
+                return result;
+            }
+            result.type = LookupResult.NONE;
+            return result;
+        }
+
+        if (looksLikeEnglishSentence(query)) {
+            result.type = LookupResult.SENTENCE;
+            return result;
+        }
+        DictionaryDb.Entry entry = dict.lookup(query);
+        if (entry != null) {
+            result.type = LookupResult.WORD;
+            result.word = entry;
+            return result;
+        }
+        List<DictionaryDb.Entry> suggestions = dict.suggest(query, 10);
+        if (!suggestions.isEmpty()) {
+            result.type = LookupResult.EN_SUGGEST;
+            result.wordList = suggestions;
+            return result;
+        }
+        result.type = LookupResult.NONE;
+        return result;
+    }
+
+    private void renderResult(String query, LookupResult result) {
+        lookupPanel.removeAllViews();
+        lookupPanel.setVisibility(View.GONE);
+        currentEntry = null;
+
+        switch (result.type) {
+            case LookupResult.WORD:
+                showWordCard(result.word);
+                setChips("word", result.word.word);
+                settings.addHistory(result.word.word);
+                break;
+            case LookupResult.ZH:
+                showZhEntries(result.zhList);
+                setChips("zh", query);
+                settings.addHistory(query);
+                break;
+            case LookupResult.ZH_SUGGEST:
+                showZhSuggestions(result.zhList);
+                clearChips();
+                break;
+            case LookupResult.EN_SUGGEST:
+                showWordSuggestions(result.wordList);
+                clearChips();
+                break;
+            case LookupResult.SENTENCE:
+                showSentenceCard(query);
+                setChips("sentence", query);
+                break;
+            case LookupResult.LOADING:
+                showLoadingCard();
+                clearChips();
+                break;
+            default:
+                showNoResultCard(query);
+                setChips("unknown", query);
+                break;
+        }
+        refreshEmptyHint();
+        if (!streaming) {
+            handler.post(new Runnable() {
+                @Override
+                public void run() {
+                    mainScroll.smoothScrollTo(0, 0);
+                }
+            });
+        }
+    }
+
+    private void addSectionLabel(String text) {
+        TextView label = new TextView(this);
+        label.setText(text);
+        label.setTextColor(getColor(R.color.accent));
+        label.setTextSize(11);
+        label.setPadding(dp(2), dp(6), dp(2), dp(6));
+        lookupPanel.addView(label);
+    }
+
+    private LinearLayout newCard() {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackgroundResource(R.drawable.bg_card);
+        card.setPadding(dp(16), dp(14), dp(16), dp(14));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        params.topMargin = dp(2);
+        card.setLayoutParams(params);
+        return card;
+    }
+
+    private void showLoadingCard() {
+        LinearLayout card = newCard();
+        TextView text = new TextView(this);
+        text.setText(R.string.lookup_not_ready);
+        text.setTextColor(getColor(R.color.muted));
+        text.setTextSize(14);
+        card.addView(text);
+        lookupPanel.addView(card);
+        lookupPanel.setVisibility(View.VISIBLE);
+    }
+
+    private void showWordCard(final DictionaryDb.Entry entry) {
+        currentEntry = entry;
+        addSectionLabel(getString(R.string.local_dictionary) + " · 离线");
+        View card = LayoutInflater.from(this).inflate(R.layout.view_word_card, lookupPanel, false);
+
+        TextView word = card.findViewById(R.id.cardWord);
+        TextView ipa = card.findViewById(R.id.cardIpa);
+        TextView tags = card.findViewById(R.id.cardTags);
+        TextView note = card.findViewById(R.id.cardNote);
+        TextView translation = card.findViewById(R.id.cardTranslation);
+        TextView forms = card.findViewById(R.id.cardForms);
+        TextView btnSpeak = card.findViewById(R.id.btnSpeak);
+        TextView btnFav = card.findViewById(R.id.btnFav);
+        TextView btnCopy = card.findViewById(R.id.btnCopy);
+
+        word.setText(entry.word);
+        String ipaText = entry.displayIpa();
+        ipa.setText(ipaText);
+        ipa.setVisibility(ipaText.isEmpty() ? View.GONE : View.VISIBLE);
+
+        String tagText = entry.tagsDisplay();
+        tags.setText(tagText);
+        tags.setVisibility(tagText.isEmpty() ? View.GONE : View.VISIBLE);
+
+        if (entry.matchedForm != null && !entry.matchedForm.isEmpty()) {
+            note.setText("已按 “" + entry.matchedForm + "” 还原为原形");
+            note.setVisibility(View.VISIBLE);
+        } else {
+            note.setVisibility(View.GONE);
+        }
+
+        translation.setText(entry.translation == null ? "" : entry.translation);
+
+        String formsText = entry.formsDisplay();
+        forms.setText(formsText);
+        forms.setVisibility(formsText.isEmpty() ? View.GONE : View.VISIBLE);
+
+        updateFavLabel(btnFav, entry.word);
+
+        btnSpeak.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                speak(entry.word);
+            }
+        });
+
+        btnFav.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                boolean added = settings.toggleVocab(entry.word);
+                updateFavLabel((TextView) v, entry.word);
+                toast(added ? "已加入生词本" : "已从生词本移除");
+            }
+        });
+
+        btnCopy.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                copyToClipboard(entry.word + "\n" + (entry.translation == null ? "" : entry.translation));
+            }
+        });
+
+        lookupPanel.addView(card);
+        lookupPanel.setVisibility(View.VISIBLE);
+    }
+
+    private void updateFavLabel(TextView button, String word) {
+        boolean saved = settings.isVocab(word);
+        button.setText(saved ? R.string.favorited : R.string.favorite);
+        button.setTextColor(getColor(saved ? R.color.green : R.color.muted));
+    }
+
+    private void showZhEntries(final List<DictionaryDb.ZhEntry> entries) {
+        addSectionLabel(getString(R.string.chinese_dictionary) + " · 离线");
+        LinearLayout card = newCard();
+        int count = Math.min(entries.size(), 8);
+        for (int i = 0; i < count; i++) {
+            DictionaryDb.ZhEntry entry = entries.get(i);
+            if (i > 0) {
+                card.addView(divider());
+            }
+            TextView term = new TextView(this);
+            term.setText(entry.term);
+            term.setTextColor(getColor(R.color.text));
+            term.setTextSize(18);
+            term.setTypeface(Typeface.DEFAULT_BOLD);
+            card.addView(term);
+
+            if (entry.pinyin != null && !entry.pinyin.isEmpty()) {
+                TextView pinyin = new TextView(this);
+                pinyin.setText(entry.pinyin);
+                pinyin.setTextColor(getColor(R.color.muted));
+                pinyin.setTextSize(12);
+                pinyin.setPadding(0, dp(1), 0, dp(3));
+                card.addView(pinyin);
+            }
+
+            TextView def = new TextView(this);
+            def.setText(entry.definition);
+            def.setTextColor(getColor(R.color.text));
+            def.setTextSize(13);
+            def.setLineSpacing(dp(2), 1f);
+            card.addView(def);
+        }
+        lookupPanel.addView(card);
+        lookupPanel.setVisibility(View.VISIBLE);
+    }
+
+    private void showZhSuggestions(final List<DictionaryDb.ZhEntry> entries) {
+        addSectionLabel(getString(R.string.chinese_dictionary) + " · " + getString(R.string.suggestions));
+        LinearLayout card = newCard();
+        int count = Math.min(entries.size(), 8);
+        for (int i = 0; i < count; i++) {
+            final DictionaryDb.ZhEntry entry = entries.get(i);
+            if (i > 0) {
+                card.addView(divider());
+            }
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.VERTICAL);
+            row.setPadding(dp(2), dp(8), dp(2), dp(8));
+            row.setBackgroundResource(android.R.drawable.list_selector_background);
+            row.setClickable(true);
+
+            TextView term = new TextView(this);
+            term.setText(entry.term + (entry.pinyin == null || entry.pinyin.isEmpty()
+                    ? "" : "  " + entry.pinyin));
+            term.setTextColor(getColor(R.color.text));
+            term.setTextSize(15);
+            term.setTypeface(Typeface.DEFAULT_BOLD);
+            row.addView(term);
+
+            TextView def = new TextView(this);
+            def.setText(entry.shortDefinition());
+            def.setTextColor(getColor(R.color.muted));
+            def.setTextSize(12);
+            def.setMaxLines(1);
+            def.setEllipsize(TextUtils.TruncateAt.END);
+            row.addView(def);
+
+            row.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    input.setText(entry.term);
+                    input.setSelection(input.getText().length());
+                    input.requestFocus();
+                }
+            });
+            card.addView(row);
+        }
+        lookupPanel.addView(card);
+        lookupPanel.setVisibility(View.VISIBLE);
+    }
+
+    private void showWordSuggestions(final List<DictionaryDb.Entry> entries) {
+        addSectionLabel(getString(R.string.suggestions));
+        LinearLayout card = newCard();
+        int count = Math.min(entries.size(), 10);
+        for (int i = 0; i < count; i++) {
+            final DictionaryDb.Entry entry = entries.get(i);
+            if (i > 0) {
+                card.addView(divider());
+            }
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.VERTICAL);
+            row.setPadding(dp(2), dp(8), dp(2), dp(8));
+            row.setBackgroundResource(android.R.drawable.list_selector_background);
+            row.setClickable(true);
+
+            TextView word = new TextView(this);
+            word.setText(entry.word);
+            word.setTextColor(getColor(R.color.text));
+            word.setTextSize(16);
+            word.setTypeface(Typeface.DEFAULT_BOLD);
+            row.addView(word);
+
+            TextView def = new TextView(this);
+            def.setText(firstLine(entry.translation));
+            def.setTextColor(getColor(R.color.muted));
+            def.setTextSize(12);
+            def.setMaxLines(1);
+            def.setEllipsize(TextUtils.TruncateAt.END);
+            row.addView(def);
+
+            row.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    input.setText(entry.word);
+                    input.setSelection(input.getText().length());
+                    input.requestFocus();
+                }
+            });
+            card.addView(row);
+        }
+        lookupPanel.addView(card);
+        lookupPanel.setVisibility(View.VISIBLE);
+    }
+
+    private void showSentenceCard(final String text) {
+        addSectionLabel("整句 / 长文本");
+        LinearLayout card = newCard();
+
+        TextView body = new TextView(this);
+        body.setText(text.length() > 600 ? text.substring(0, 600) + "…" : text);
+        body.setTextColor(getColor(R.color.text));
+        body.setTextSize(15);
+        body.setLineSpacing(dp(3), 1f);
+        card.addView(body);
+
+        TextView hint = new TextView(this);
+        String hintText = getString(R.string.sentence_hint);
+        if (settings.getApiKey().isEmpty()) {
+            hintText += "\n先填写 DeepSeek API Key 才能使用。";
+        }
+        hint.setText(hintText);
+        hint.setTextColor(getColor(R.color.muted));
+        hint.setTextSize(12);
+        hint.setPadding(0, dp(10), 0, 0);
+        card.addView(hint);
+
+        lookupPanel.addView(card);
+        lookupPanel.setVisibility(View.VISIBLE);
+    }
+
+    private void showNoResultCard(final String query) {
+        addSectionLabel(getString(R.string.no_result));
+        LinearLayout card = newCard();
+
+        TextView body = new TextView(this);
+        body.setText("“" + query + "” 不在本地词典里。");
+        body.setTextColor(getColor(R.color.text));
+        body.setTextSize(15);
+        card.addView(body);
+
+        TextView hint = new TextView(this);
+        hint.setText("可以让 DeepSeek 解释这个词，或直接翻译整句。");
+        hint.setTextColor(getColor(R.color.muted));
+        hint.setTextSize(12);
+        hint.setPadding(0, dp(8), 0, 0);
+        card.addView(hint);
+
+        lookupPanel.addView(card);
+        lookupPanel.setVisibility(View.VISIBLE);
+    }
+
+    private View divider() {
+        View view = new View(this);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(1));
+        params.topMargin = dp(8);
+        params.bottomMargin = dp(4);
+        view.setLayoutParams(params);
+        view.setBackgroundColor(getColor(R.color.divider));
+        return view;
+    }
+
+    private void clearLookup() {
+        lookupPanel.removeAllViews();
+        lookupPanel.setVisibility(View.GONE);
+        currentEntry = null;
+        clearChips();
+    }
+
+    // ---------------------------------------------------------------------
+    // Quick action chips
+    // ---------------------------------------------------------------------
+
+    private void setChips(String kind, String context) {
+        chipKind = kind;
+        chipContext = context;
+        rebuildChips();
+    }
+
+    private void clearChips() {
+        chipKind = null;
+        chipContext = null;
+        chipRow.removeAllViews();
+        chipScroll.setVisibility(View.GONE);
+    }
+
+    private void rebuildChips() {
+        chipRow.removeAllViews();
+        if (chipContext == null || chipContext.trim().isEmpty()) {
+            chipScroll.setVisibility(View.GONE);
+            return;
+        }
+        List<String> labels = new ArrayList<>();
+        List<String> prompts = new ArrayList<>();
+        String ctx = chipContext;
+        if ("word".equals(chipKind)) {
+            labels.add("造句");
+            prompts.add("用单词 \"" + ctx + "\" 造 3 个英文例句（由易到难），每句附中文翻译和一句话说明。");
+            labels.add("例句");
+            prompts.add("给出 \"" + ctx + "\" 的 3 个地道英文例句（附中文翻译），并列出 2~3 个常见搭配。");
+            labels.add("同反义");
+            prompts.add("列出 \"" + ctx + "\" 的常见同义词和反义词（标注语体或场合差异），并各造一个例句。");
+            labels.add("搭配");
+            prompts.add("总结 \"" + ctx + "\" 的常见固定搭配和短语，配中文解释和一句例句。");
+            labels.add("语法");
+            prompts.add("讲解 \"" + ctx + "\" 的词性、常见句型和易错点，用中文简洁说明。");
+        } else if ("zh".equals(chipKind)) {
+            labels.add("英文说法");
+            prompts.add("把中文词 \"" + ctx + "\" 翻译成英文，列出 2~3 个不同语境下的说法，并各给一个例句。");
+            labels.add("造句");
+            prompts.add("用中文词 \"" + ctx + "\" 对应的英文表达造 3 个英文例句，附中文翻译。");
+            labels.add("辨析");
+            prompts.add("讲解中文词 \"" + ctx + "\" 在不同场景下的英文表达区别（正式/口语/书面），配例句。");
+        } else if ("sentence".equals(chipKind)) {
+            boolean chinese = containsChinese(ctx);
+            labels.add("翻译");
+            if (chinese) {
+                prompts.add("把下面的内容翻译成自然英文，然后简要说明 1~2 个关键词汇：\n" + ctx);
+            } else {
+                prompts.add("把下面的内容翻译成简体中文，然后简要说明 1~2 个难点：\n" + ctx);
+            }
+            labels.add("语法");
+            prompts.add("用中文拆解下面句子的语法结构、时态和重点词组，并给一个仿写例句：\n" + ctx);
+            labels.add("地道表达");
+            prompts.add("把下面的内容改得更地道自然（中文就改写成英文，英文就给两个更地道的英文版本），并说明差异：\n" + ctx);
+            labels.add("讲解");
+            prompts.add("用中文解释下面内容的意思、语气和隐含信息：\n" + ctx);
+        } else {
+            labels.add("解释");
+            prompts.add("用中文解释下面内容，并给出一个例句：\n" + ctx);
+            labels.add("翻译");
+            prompts.add(containsChinese(ctx)
+                    ? "把下面的内容翻译成自然英文：\n" + ctx
+                    : "把下面的内容翻译成简体中文：\n" + ctx);
+        }
+
+        for (int i = 0; i < labels.size(); i++) {
+            final String label = labels.get(i);
+            final String prompt = prompts.get(i);
+            TextView chip = new TextView(this);
+            chip.setText(label);
+            chip.setTextColor(getColor(R.color.text));
+            chip.setTextSize(13);
+            chip.setBackgroundResource(R.drawable.bg_chip);
+            chip.setPadding(dp(13), dp(7), dp(13), dp(7));
+            chip.setClickable(true);
+            chip.setFocusable(true);
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            params.setMarginEnd(dp(8));
+            chip.setLayoutParams(params);
+            chip.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    sendPrompt(label + " · " + shorten(chipContext, 18), prompt);
+                }
+            });
+            chipRow.addView(chip);
+        }
+        chipScroll.setVisibility(View.VISIBLE);
+    }
+
+    // ---------------------------------------------------------------------
+    // DeepSeek conversation
+    // ---------------------------------------------------------------------
+
+    private void sendCurrentInput() {
+        if (streaming) {
+            return;
+        }
+        String raw = input.getText() == null ? "" : input.getText().toString().trim();
+        if (raw.isEmpty()) {
+            toast("先输入要查的词或问题");
+            return;
+        }
+        if (isPlainWord(raw)) {
+            sendPrompt(shorten(raw, 32), wordDetailPrompt(raw));
+        } else {
+            sendPrompt(shorten(raw, 32), raw);
+        }
+    }
+
+    private static boolean isPlainWord(String text) {
+        String value = text == null ? "" : text.trim();
+        if (value.isEmpty() || containsChinese(value)) {
+            return false;
+        }
+        if (value.matches(".*[.!?。！？；;:].*")) {
+            return false;
+        }
+        if (!value.matches("[A-Za-z][A-Za-z'’\\- ]*")) {
+            return false;
+        }
+        return value.split("\\s+").length <= 3;
+    }
+
+    private static String wordDetailPrompt(String word) {
+        return "请把 \"" + word + "\" 当作词典词条详解。严格按下面的纯文本格式输出，"
+                + "不要使用 Markdown 列表符号，不要输出“//”注释，不要解释格式本身，不要开场白：\n"
+                + "第一行：单词 + Tab + 音标 + Tab + 词形变化（如过去式/过去分词/现在分词、复数、比较级/最高级；没有则留空）\n"
+                + "空行\n"
+                + "按词性分组，每个词性依次写：\n"
+                + "词性. 中文释义\n"
+                + "一句英文例句\n"
+                + "对应中文翻译\n"
+                + "（每个词性至少给一个例句；如果该词性有多个差别明显的义项，可以多给一个）\n"
+                + "空行\n"
+                + "固定搭配：每个搭配一行，格式为“搭配 中文释义”；下一行英文例句，再下一行中文翻译。每个搭配都必须有例句。\n"
+                + "空行\n"
+                + "易错点\n"
+                + "1. ...\n\n"
+                + "近义词/反义词（如果有才写）\n"
+                + "1. ...";
+    }
+
+    private void sendPrompt(String display, String prompt) {
+        if (streaming) {
+            toast("正在回答，先点停止或等它说完");
+            return;
+        }
+        if (prompt == null || prompt.trim().isEmpty()) {
+            return;
+        }
+        if (settings.getApiKey().isEmpty()) {
+            toast(R.string.need_key);
+            showSettingsDialog();
+            return;
+        }
+        addChatBubble(display == null || display.isEmpty() ? "…" : display, true);
+
+        conversation.add(new ChatMessage(ChatMessage.ROLE_USER, prompt));
+        while (conversation.size() > MAX_CONTEXT_MESSAGES) {
+            conversation.remove(0);
+        }
+
+        input.setText("");
+        hideKeyboard();
+        startRequest();
+    }
+
+    private void startRequest() {
+        if (conversation.isEmpty()) {
+            return;
+        }
+        streaming = true;
+        receivedContent = false;
+        streamingText = new StringBuilder();
+        streamingBubble = addChatBubble("…", false);
+        streamingBubble.setTextColor(getColor(R.color.muted));
+        updateSendButton();
+        scrollToBottom(true);
+
+        deepSeek.send(settings.getApiKey(), settings.getModel(), SYSTEM_PROMPT,
+                new ArrayList<>(conversation), new DeepSeekClient.Listener() {
+                    @Override
+                    public void onChunk(String content, String reasoning) {
+                        if (!streaming || streamingBubble == null) {
+                            return;
+                        }
+                        if (content != null && !content.isEmpty()) {
+                            receivedContent = true;
+                            streamingText.append(content);
+                            streamingBubble.setTextColor(getColor(R.color.text));
+                            streamingBubble.setText(renderMarkdown(streamingText.toString()));
+                            scrollToBottom(false);
+                        } else if (!receivedContent) {
+                            streamingBubble.setTextColor(getColor(R.color.muted));
+                            streamingBubble.setText(R.string.thinking);
+                        }
+                    }
+
+                    @Override
+                    public void onDone(String fullContent) {
+                        if (!streaming || streamingBubble == null) {
+                            return;
+                        }
+                        streaming = false;
+                        String text = fullContent == null ? "" : fullContent;
+                        if (text.trim().isEmpty()) {
+                            text = getString(R.string.answer_empty);
+                        }
+                        conversation.add(new ChatMessage(ChatMessage.ROLE_ASSISTANT, text));
+                        streamingBubble.setTextColor(getColor(R.color.text));
+                        streamingBubble.setText(renderMarkdown(text));
+                        streamingBubble = null;
+                        updateSendButton();
+                        scrollToBottom(true);
+                    }
+
+                    @Override
+                    public void onError(String message) {
+                        if (!streaming) {
+                            return;
+                        }
+                        streaming = false;
+                        if (!conversation.isEmpty()
+                                && ChatMessage.ROLE_USER.equals(
+                                conversation.get(conversation.size() - 1).role)) {
+                            conversation.remove(conversation.size() - 1);
+                        }
+                        if (streamingBubble != null) {
+                            streamingBubble.setTextColor(getColor(R.color.danger));
+                            streamingBubble.setText("⚠ " + message);
+                        }
+                        streamingBubble = null;
+                        updateSendButton();
+                        scrollToBottom(true);
+                    }
+
+                    @Override
+                    public void onCancelled() {
+                        if (!streaming) {
+                            return;
+                        }
+                        streaming = false;
+                        String partial = streamingText == null ? "" : streamingText.toString();
+                        if (!partial.trim().isEmpty()) {
+                            conversation.add(new ChatMessage(ChatMessage.ROLE_ASSISTANT, partial));
+                            if (streamingBubble != null) {
+                                streamingBubble.setText(renderMarkdown(
+                                        partial + "\n\n" + getString(R.string.stopped)));
+                            }
+                        } else if (streamingBubble != null) {
+                            streamingBubble.setTextColor(getColor(R.color.muted));
+                            streamingBubble.setText(R.string.stopped);
+                        }
+                        streamingBubble = null;
+                        updateSendButton();
+                    }
+                });
+    }
+
+    private void stopStreaming() {
+        deepSeek.cancel();
+        sendButton.setEnabled(false);
+        sendButton.setAlpha(0.5f);
+        sendButton.setImageResource(R.drawable.ic_stop);
+        sendButton.setContentDescription("停止中…");
+    }
+
+    private void updateSendButton() {
+        sendButton.setEnabled(true);
+        sendButton.setAlpha(1f);
+        sendButton.setImageResource(streaming ? R.drawable.ic_stop : R.drawable.ic_send);
+        sendButton.setContentDescription(getString(
+                streaming ? R.string.btn_stop : R.string.btn_send));
+    }
+
+    private TextView addChatBubble(String text, boolean user) {
+        TextView bubble = new TextView(this);
+        bubble.setText(text);
+        bubble.setTextSize(15);
+        bubble.setLineSpacing(dp(3), 1f);
+        bubble.setPadding(dp(13), dp(10), dp(13), dp(10));
+        bubble.setMaxWidth((int) (getResources().getDisplayMetrics().widthPixels * 0.88f));
+        if (user) {
+            bubble.setTextColor(Color.WHITE);
+            bubble.setBackgroundResource(R.drawable.bg_bubble_user);
+        } else {
+            bubble.setTextColor(getColor(R.color.text));
+            bubble.setBackgroundResource(R.drawable.bg_bubble_ai);
+            bubble.setTextIsSelectable(true);
+        }
+
+        LinearLayout wrapper = new LinearLayout(this);
+        wrapper.setOrientation(LinearLayout.VERTICAL);
+        wrapper.setGravity(user ? Gravity.END : Gravity.START);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        params.topMargin = dp(8);
+        wrapper.addView(bubble, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        chatContainer.addView(wrapper, params);
+        return bubble;
+    }
+
+    private void newChat() {
+        if (streaming) {
+            deepSeek.cancel();
+            streaming = false;
+            streamingBubble = null;
+            streamingText = null;
+        }
+        conversation.clear();
+        chatContainer.removeAllViews();
+        input.setText("");
+        clearLookup();
+        updateSendButton();
+        refreshEmptyHint();
+        scrollToBottom(true);
+        hideKeyboard();
+    }
+
+    private void scrollToBottom(boolean force) {
+        long now = SystemClock.uptimeMillis();
+        if (!force && now - lastScrollAt < 220) {
+            return;
+        }
+        lastScrollAt = now;
+        mainScroll.post(new Runnable() {
+            @Override
+            public void run() {
+                mainScroll.fullScroll(View.FOCUS_DOWN);
+            }
+        });
+    }
+
+    // ---------------------------------------------------------------------
+    // Dialogs and menus
+    // ---------------------------------------------------------------------
+
+    private void showOverflowMenu() {
+        PopupMenu popup = new PopupMenu(this, btnMore);
+        popup.getMenu().add(0, 4, 1, getString(R.string.settings));
+        popup.getMenu().add(0, 5, 2, getString(R.string.about));
+        popup.setOnMenuItemClickListener(new PopupMenu.OnMenuItemClickListener() {
+            @Override
+            public boolean onMenuItemClick(MenuItem item) {
+                switch (item.getItemId()) {
+                    case 4:
+                        showSettingsDialog();
+                        return true;
+                    case 5:
+                        showAboutDialog();
+                        return true;
+                    default:
+                        return false;
+                }
+            }
+        });
+        popup.show();
+    }
+
+    private void showSettingsDialog() {
+        View view = LayoutInflater.from(this).inflate(R.layout.dialog_settings, null);
+        final EditText keyInput = view.findViewById(R.id.setKey);
+        final EditText modelInput = view.findViewById(R.id.setModel);
+        keyInput.setText(settings.getApiKey());
+        modelInput.setText(settings.getModel());
+
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.settings_title)
+                .setView(view)
+                .setPositiveButton(R.string.save, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        settings.setApiKey(keyInput.getText().toString());
+                        settings.setModel(modelInput.getText().toString());
+                        updateSetupBanner();
+                        refreshEmptyHint();
+                        toast(R.string.saved);
+                    }
+                })
+                .setNegativeButton(R.string.cancel, null)
+                .show();
+    }
+
+    private void showHistoryDialog() {
+        final List<String> history = settings.getHistory();
+        if (history.isEmpty()) {
+            toast(R.string.empty_history);
+            return;
+        }
+        String[] items = history.toArray(new String[0]);
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.history)
+                .setItems(items, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        String word = history.get(which);
+                        input.setText(word);
+                        input.setSelection(input.getText().length());
+                        input.requestFocus();
+                    }
+                })
+                .setNegativeButton(R.string.cancel, null)
+                .setNeutralButton(R.string.clear, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        settings.clearHistory();
+                        toast("历史已清空");
+                    }
+                })
+                .show();
+    }
+
+    private void showVocabDialog() {
+        LinkedHashSet<String> saved = settings.getVocab();
+        if (saved.isEmpty()) {
+            toast(R.string.empty_vocab);
+            return;
+        }
+        final List<String> words = new ArrayList<>(saved);
+        java.util.Collections.reverse(words);
+        String[] items = words.toArray(new String[0]);
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.vocab)
+                .setItems(items, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        String word = words.get(which);
+                        input.setText(word);
+                        input.setSelection(input.getText().length());
+                        input.requestFocus();
+                    }
+                })
+                .setNegativeButton(R.string.cancel, null)
+                .setNeutralButton(R.string.clear, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        settings.clearVocab();
+                        toast("生词本已清空");
+                    }
+                })
+                .show();
+    }
+
+    private void showAboutDialog() {
+        StringBuilder message = new StringBuilder(getString(R.string.about_text));
+        if (dictReady) {
+            message.append("\n\n本地词条：").append(dict.getWordCount())
+                    .append("（英汉） / ").append(dict.getZhCount()).append("（汉英）");
+        }
+        message.append("\n\n").append(GITHUB_REPO_URL);
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(getString(R.string.about) + " " + getString(R.string.app_name))
+                .setMessage(message.toString())
+                .setPositiveButton(R.string.check_update, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        checkForUpdates();
+                    }
+                })
+                .setNeutralButton(R.string.github_repo, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        openUrl(GITHUB_REPO_URL);
+                    }
+                })
+                .setNegativeButton(R.string.close, null)
+                .show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setAllCaps(false);
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setAllCaps(false);
+        dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setAllCaps(false);
+    }
+
+    private String getVersionName() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Exception ignored) {
+            return "1.3";
+        }
+    }
+
+    private void checkForUpdates() {
+        toast(R.string.checking_update);
+        final String current = getVersionName();
+        worker.execute(new Runnable() {
+            @Override
+            public void run() {
+                final UpdateInfo info = fetchLatestRelease();
+                handler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        handleUpdateResult(current, info);
+                    }
+                });
+            }
+        });
+    }
+
+    private UpdateInfo fetchLatestRelease() {
+        HttpURLConnection connection = null;
+        try {
+            URL url = new URL(GITHUB_RELEASES_API);
+            connection = (HttpURLConnection) url.openConnection();
+            connection.setConnectTimeout(15000);
+            connection.setReadTimeout(20000);
+            connection.setRequestProperty("Accept", "application/vnd.github+json");
+            connection.setRequestProperty("User-Agent", "ChinGlish");
+            int code = connection.getResponseCode();
+            if (code != HttpURLConnection.HTTP_OK) {
+                return UpdateInfo.error("GitHub 返回 HTTP " + code);
+            }
+            StringBuilder raw = new StringBuilder();
+            BufferedReader reader = new BufferedReader(
+                    new InputStreamReader(connection.getInputStream(), StandardCharsets.UTF_8));
+            String line;
+            while ((line = reader.readLine()) != null) {
+                raw.append(line);
+            }
+            JSONObject release = new JSONObject(raw.toString());
+            String tag = release.optString("tag_name", "");
+            if (tag.isEmpty()) {
+                return UpdateInfo.error("没有找到发布版本");
+            }
+            String releaseUrl = release.optString("html_url", GITHUB_REPO_URL + "/releases");
+            String downloadUrl = releaseUrl;
+            JSONArray assets = release.optJSONArray("assets");
+            if (assets != null) {
+                for (int i = 0; i < assets.length(); i++) {
+                    JSONObject asset = assets.optJSONObject(i);
+                    if (asset == null) {
+                        continue;
+                    }
+                    String name = asset.optString("name", "");
+                    if (name.endsWith(".apk")) {
+                        downloadUrl = asset.optString("browser_download_url", releaseUrl);
+                        break;
+                    }
+                }
+            }
+            return UpdateInfo.ok(tag, downloadUrl);
+        } catch (Exception e) {
+            String message = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+            return UpdateInfo.error(message);
+        } finally {
+            if (connection != null) {
+                connection.disconnect();
+            }
+        }
+    }
+
+    private void handleUpdateResult(String current, UpdateInfo info) {
+        if (isFinishing()) {
+            return;
+        }
+        if (info.error != null) {
+            new AlertDialog.Builder(this)
+                    .setTitle(R.string.check_update_failed)
+                    .setMessage(info.error + "\n\n" + GITHUB_REPO_URL)
+                    .setPositiveButton(R.string.open_github, new DialogInterface.OnClickListener() {
+                        @Override
+                        public void onClick(DialogInterface dialog, int which) {
+                            openUrl(GITHUB_REPO_URL);
+                        }
+                    })
+                    .setNegativeButton(R.string.close, null)
+                    .show();
+            return;
+        }
+        String latest = info.version.replaceFirst("^[vV]", "");
+        if (compareVersions(latest, current) > 0) {
+            new AlertDialog.Builder(this)
+                    .setTitle(getString(R.string.new_version_found) + " " + latest)
+                    .setMessage(getString(R.string.current_version) + " " + current
+                            + "\n\n" + info.downloadUrl)
+                    .setPositiveButton(R.string.open_download, new DialogInterface.OnClickListener() {
+                        @Override
+                        public void onClick(DialogInterface dialog, int which) {
+                            openUrl(info.downloadUrl);
+                        }
+                    })
+                    .setNegativeButton(R.string.close, null)
+                    .show();
+        } else {
+            new AlertDialog.Builder(this)
+                    .setTitle(R.string.already_latest)
+                    .setMessage(getString(R.string.current_version) + " " + current)
+                    .setPositiveButton(R.string.close, null)
+                    .show();
+        }
+    }
+
+    private static int compareVersions(String left, String right) {
+        String[] a = left.replaceAll("[^0-9.]", "").split("\\.");
+        String[] b = right.replaceAll("[^0-9.]", "").split("\\.");
+        int count = Math.max(a.length, b.length);
+        for (int i = 0; i < count; i++) {
+            int x = 0;
+            int y = 0;
+            try {
+                x = i < a.length ? Integer.parseInt(a[i]) : 0;
+            } catch (Exception ignored) {
+            }
+            try {
+                y = i < b.length ? Integer.parseInt(b[i]) : 0;
+            } catch (Exception ignored) {
+            }
+            if (x != y) {
+                return x > y ? 1 : -1;
+            }
+        }
+        return 0;
+    }
+
+    private void openUrl(String url) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+        } catch (Exception e) {
+            toast("没有可用的浏览器");
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // Speech, TTS, clipboard
+    // ---------------------------------------------------------------------
+
+    private void initTts() {
+        tts = new TextToSpeech(this, new TextToSpeech.OnInitListener() {
+            @Override
+            public void onInit(int status) {
+                if (status != TextToSpeech.SUCCESS || tts == null) {
+                    ttsReady = false;
+                    return;
+                }
+                int result = tts.setLanguage(Locale.US);
+                ttsReady = result != TextToSpeech.LANG_MISSING_DATA
+                        && result != TextToSpeech.LANG_NOT_SUPPORTED;
+                if (!ttsReady) {
+                    toast(R.string.tts_lang_missing);
+                }
+            }
+        });
+    }
+
+    private void speak(String text) {
+        if (text == null || text.isEmpty()) {
+            return;
+        }
+        if (!ttsReady || tts == null) {
+            toast(R.string.tts_missing);
+            return;
+        }
+        tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "ciwen-" + System.currentTimeMillis());
+    }
+
+    private void copyToClipboard(String text) {
+        ClipboardManager manager = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        if (manager != null) {
+            manager.setPrimaryClip(ClipData.newPlainText("ChinGlish", text));
+            toast(R.string.copied);
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // Small helpers
+    // ---------------------------------------------------------------------
+
+    private CharSequence renderMarkdown(String text) {
+        return MarkdownRenderer.render(text,
+                getColor(R.color.md_code_bg),
+                getColor(R.color.md_code_fg),
+                getColor(R.color.md_link),
+                getColor(R.color.md_quote),
+                getColor(R.color.md_rule));
+    }
+
+    private void showKeyboard() {
+        InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (imm != null && input != null) {
+            imm.showSoftInput(input, InputMethodManager.SHOW_IMPLICIT);
+        }
+    }
+
+    private void hideKeyboard() {
+        InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (imm != null && input != null) {
+            imm.hideSoftInputFromWindow(input.getWindowToken(), 0);
+        }
+    }
+
+    private static boolean containsChinese(String text) {
+        if (text == null) {
+            return false;
+        }
+        for (int i = 0; i < text.length(); ) {
+            int codePoint = text.codePointAt(i);
+            if (Character.UnicodeScript.of(codePoint) == Character.UnicodeScript.HAN) {
+                return true;
+            }
+            i += Character.charCount(codePoint);
+        }
+        return false;
+    }
+
+    private static boolean looksLikeChineseSentence(String text) {
+        String trimmed = text.trim();
+        if (trimmed.length() > 14) {
+            return true;
+        }
+        return trimmed.matches(".*[。！？!?；;…].*") || trimmed.contains("\n");
+    }
+
+    private static boolean looksLikeEnglishSentence(String text) {
+        String trimmed = text.trim();
+        if (trimmed.length() > 90) {
+            return true;
+        }
+        int words = trimmed.isEmpty() ? 0 : trimmed.split("\\s+").length;
+        if (words >= 6) {
+            return true;
+        }
+        return words >= 3 && trimmed.matches(".*[.!?。！？].*");
+    }
+
+    private static String firstLine(String text) {
+        if (text == null) {
+            return "";
+        }
+        int newline = text.indexOf('\n');
+        String line = newline >= 0 ? text.substring(0, newline) : text;
+        line = line.trim();
+        if (line.length() > 80) {
+            line = line.substring(0, 80) + "…";
+        }
+        return line;
+    }
+
+    private static String shorten(String text, int max) {
+        if (text == null) {
+            return "";
+        }
+        String oneLine = text.replace('\n', ' ').trim();
+        if (oneLine.length() <= max) {
+            return oneLine;
+        }
+        return oneLine.substring(0, max) + "…";
+    }
+
+    private int dp(int value) {
+        return Math.round(getResources().getDisplayMetrics().density * value);
+    }
+
+    private void toast(String message) {
+        Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
+    }
+
+    private void toast(int resId) {
+        Toast.makeText(this, resId, Toast.LENGTH_SHORT).show();
+    }
+
+    @Override
+    protected void onDestroy() {
+        handler.removeCallbacksAndMessages(null);
+        if (deepSeek != null) {
+            deepSeek.close();
+        }
+        if (worker != null) {
+            worker.shutdownNow();
+        }
+        if (dict != null) {
+            dict.close();
+        }
+        if (tts != null) {
+            try {
+                tts.stop();
+                tts.shutdown();
+            } catch (Exception ignored) {
+            }
+        }
+        super.onDestroy();
+    }
+
+    private static class UpdateInfo {
+        String version;
+        String downloadUrl;
+        String error;
+
+        static UpdateInfo ok(String version, String downloadUrl) {
+            UpdateInfo info = new UpdateInfo();
+            info.version = version;
+            info.downloadUrl = downloadUrl;
+            return info;
+        }
+
+        static UpdateInfo error(String error) {
+            UpdateInfo info = new UpdateInfo();
+            info.error = error;
+            return info;
+        }
+    }
+
+    private static class LookupResult {
+        static final int LOADING = 0;
+        static final int WORD = 1;
+        static final int ZH = 2;
+        static final int ZH_SUGGEST = 3;
+        static final int EN_SUGGEST = 4;
+        static final int SENTENCE = 5;
+        static final int NONE = 6;
+
+        int type;
+        String query;
+        DictionaryDb.Entry word;
+        List<DictionaryDb.Entry> wordList;
+        List<DictionaryDb.ZhEntry> zhList;
+    }
+}
