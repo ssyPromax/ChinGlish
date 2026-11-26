@@ -1,0 +1,146 @@
+# ChinGlish 1.3
+
+> 一个无广告的安卓「离线中英词典 + DeepSeek 深度问答」小工具。
+> 最低 Android 8.0（minSdk 26）。
+>
+> **下载 / 更新**：<https://github.com/ssyPromax/ChinGlish/releases/latest>  
+> **源码仓库**：<https://github.com/ssyPromax/ChinGlish>
+>
+> 显示名 **ChinGlish**；包名 `com.ciwen.app`。可直接覆盖安装旧版并保留数据。
+
+## 本版改动（1.3）
+
+- **新图标背景**：换成你提供的星空照片，保留原来的圆角方形、白色半透明蒙版、深棕色两行 **CH / EN** 文字风格；为了让星空细节可见，背景只做很轻的虚化。主界面标题左侧的小图标同步更新。
+- **关于页升级**：
+  - 「检查更新」：查询 GitHub Releases 最新版本，并可直接打开 APK 下载页；
+  - 「GitHub 仓库」：一键打开 <https://github.com/ssyPromax/ChinGlish>；
+  - 关于页显示当前版本和本地词条数量。
+- 保留 1.2 的全部改动：黑白主题、主界面快捷按钮、纸飞机发送/方形停止、无麦克风、按 `output.txt` 约束的词条详解格式。
+- 版本号：versionCode 4 / versionName 1.3。
+
+预览：
+
+![深色](docs/v13_dark.png)
+![浅色](docs/v13_light.png)
+![关于](docs/v13_about.png)
+
+图标：
+
+![图标](docs/icon_preview_512.png)
+
+## 它是什么
+
+- **离线查词，零广告**：内置 59,136 个英汉词条、39,051 条词形还原（ran→run）、117,175 个汉英词条；输入即查，不需要联网、没有开屏、没有信息流。
+- **同一个输入框里问 DeepSeek**：单词卡下方直接点「造句 / 例句 / 同义反义 / 搭配 / 语法」；整句出现「翻译 / 语法 / 地道表达 / 讲解」。流式输出、可多轮追问、可停止。
+- **词条详解格式**：直接输入英文单词发送，按 `单词 / 音标 / 词形变化` 开头，按词性给释义 + 例句 + 翻译，固定搭配逐条带例句，最后是易错点与近义词/反义词。
+- **快速入口**：桌面小组件、长按图标快捷方式、系统分享/划词入口。
+- **主题**：右上角 ☀/☾ 切换深色/浅色，选择会保存。
+- **本地数据**：生词本、查询历史、API Key 全部保存在手机本地。
+- **干净权限**：只申请 `INTERNET`；没有广告/统计 SDK；只有点击发送或快捷按钮时才访问网络。
+
+## 安装
+
+1. 从 [Releases](https://github.com/ssyPromax/ChinGlish/releases/latest) 下载 `chinglish-1.3.apk`。
+2. 传到手机后点开安装；系统提示「安装未知应用」时允许。
+3. 首次启动会把内置词典解压到 App 私有目录（约 25 MB，通常几秒）。
+4. 点击顶部「未配置 DeepSeek · 点此填写 API Key」，或 **⋮ → 设置 DeepSeek**：
+   - 到 <https://platform.deepseek.com> 创建 API Key；
+   - 粘贴 Key 保存。**不填 Key 也能正常离线查词。**
+
+> 旧版（词问 1.0 / ChinGlish 1.1 / 1.2）可直接覆盖安装，设置、生词本和 API Key 会保留。
+
+## 使用
+
+- **查英文**：输入 `apple`、`serendipity`、`ran`，获得音标、考试标签、释义、词形变化；可朗读、收藏、复制。
+- **查中文**：输入 `苹果`，显示拼音与英文释义；输入前缀会出现候选。
+- **词条详解**：输入一个英文单词（如 `control`）直接点纸飞机，DeepSeek 按词条结构回答。
+- **问 DeepSeek**：查到词后点下方快捷按钮；整句会显示翻译/语法/地道表达/讲解。也可以直接在输入框里提问。
+- **多轮对话**：回答后直接输入下一句；顶部「新对话」清空上下文。
+- **分享/划词**：在浏览器、微信等 App 中选中文字 → 分享 → 「ChinGlish」；或选中文字菜单里的「ChinGlish」。
+- **朗读**：单词卡右上角 🔊（系统 TTS，需要手机装有英语语音包）。
+- **生词本/历史**：顶部小按钮进入，点条目回填输入框；可清空。
+- **主题**：右上角 ☀/☾ 切换；选择会持久保存。
+- **发送/停止**：纸飞机发送；流式回答中按钮变成方形停止键。
+- **检查更新**：**⋮ → 关于 → 检查更新**；会自动读取 GitHub Releases 的最新版本。
+- **GitHub**：**⋮ → 关于 → GitHub 仓库**。
+
+## 隐私与费用
+
+- API Key 存放在 App 私有 `SharedPreferences`（未额外加密）；请求只发送到 `https://api.deepseek.com/chat/completions`。
+- 「检查更新」只访问 `https://api.github.com/repos/ssyPromax/ChinGlish/releases/latest`。
+- App 不包含广告或统计 SDK；不申请存储、电话、定位、麦克风等权限；`allowBackup=false`。
+- App 本身免费；DeepSeek API 按 token 计费，费用以官网价格为准。日常查词不产生任何费用。
+
+## 已知限制
+
+- 本地词典只覆盖单词/词形，**整句离线翻译未内置**。国行机没有 Google Play 服务，ML Kit 离线翻译不可用；自带离线模型会让 APK 增加约 100 MB～400 MB，暂未做。整句翻译走 DeepSeek，需要联网和 API Key。
+- 本地词典的释义、例句、真人发音不如商业词典完整；专业词可交给 DeepSeek。
+- TTS 依赖手机系统语音包，无语音包时会提示不可用。
+- 词条格式由提示词约束，最终排版取决于 DeepSeek 是否严格遵循；后续可加客户端二次排版。
+- 仅个人自用版本；未上架应用商店。
+
+## 测试记录
+
+在 Android 16 x86_64 模拟器（API 36，WHPX）上验证了：
+
+- 安装、覆盖升级、离线查词、词形还原、中文反查、相近词/无结果、整句入口；
+- 深色/浅色切换与持久化；标题图标、快速按钮、无麦克风、纸飞机发送按钮；
+- 流式回答时按钮变方形停止键、结束后恢复（本地 SSE mock）；
+- 词条详解请求内容：确认发给 DeepSeek 的 prompt 包含 `单词 / 音标 / 词形变化`、词性例句、固定搭配、易错点、近反义词等约束；
+- 分享/划词入口、设置对话框、生词本、查询历史、401 错误提示；
+- 关于页、GitHub 仓库按钮、检查更新（发布 `v1.3` 后）。
+
+**未验证**：真机 TTS、桌面小组件实际添加、真实 API Key 的成功回答与最终排版。
+
+## 构建
+
+环境：
+
+- JDK 21
+- Android SDK：`platforms/android-37.0`、`build-tools/36.0.0`
+- Python 3.14 + Pillow（图标生成用）
+- Windows PowerShell
+
+原始词典数据不随仓库提供，需要先下载到 `data/raw/`：
+
+- ECDICT：<https://raw.githubusercontent.com/skywind3000/ECDICT/master/ecdict.csv>
+- ipa-dict `en_US`：<https://raw.githubusercontent.com/open-dict-data/ipa-dict/master/data/en_US.txt>
+- CC-CEDICT（MDBG 导出 gz）：<https://www.mdbg.net/chinese/export/cedict/cedict_1_0_ts_utf-8_mdbg.txt.gz>
+
+命令：
+
+```powershell
+py tools/build_dict.py
+py tools/make_icons.py
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/build_apk.ps1
+```
+
+说明：
+
+- `tools/make_icons.py` 需要 `tools/assets/background.jpg`（星空背景原图不随仓库分发，版权归原权利人；已生成的图标在 `app/res/mipmap-*` 中，构建 APK 不需要重新生成图标）。
+- `tools/ciwen.keystore` 不随仓库分发；`build_apk.ps1` 在缺少签名文件时会自动生成一个新的。覆盖官方 APK 升级需要维护者自己的签名。
+- 生成的 APK 在 `dist/`。
+
+## 数据来源与许可
+
+- **ECDICT** — MIT，Copyright (c) 2025 Linwei — 中文释义、考试/柯林斯/牛津标签、BNC/COCA 词频、词形变化。
+- **ipa-dict（en_US）** — MIT，Copyright (c) 2016 dohliam；派生自 cmudict-ipa（MIT，Copyright (c) 2016 Lingliang Zhang）。
+- **CC-CEDICT** — CC BY-SA 4.0，MDBG 发布；基于 CEDICT，Copyright (C) 1997–1998 Paul Andrew Denisowski。
+- **图标** — 按你提供的星空照片，参考 ssyPromax/2048-n-m-game 的 make_icons.py 风格生成；照片版权归原权利人，公开分发前请确认授权。
+- App 内已附带 `assets/NOTICES.txt`。
+
+## 校验
+
+`chinglish-1.3.apk` 的 SHA-256：
+
+```
+B758F5D170D896B749F4C958CE5E048F826F3100FF0744EB8B94220FA71EBE4C
+```
+
+## 后续可加
+
+- 可下载的离线整句翻译包
+- 词条格式的客户端二次排版
+- 生词本复习/导出、DeepSeek 回答缓存
+- API Key 加密（Android Keystore）
+- 小组件样式/尺寸
