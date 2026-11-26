@@ -61,8 +61,8 @@ def cover_square(img, size):
 
 
 def render(size, background):
-    # 重虚化：沿用 2048n_m 原版的 1/48
-    bg = cover_square(background, size).filter(ImageFilter.GaussianBlur(size / 48.0))
+    # 重虚化：从原来的 1/48 微调到 1/128
+    bg = cover_square(background, size).filter(ImageFilter.GaussianBlur(size / 128.0))
 
     # 白色半透明蒙版，让文字更清楚
     mask = Image.new("RGBA", (size, size), (255, 255, 255, MASK_ALPHA))
