@@ -18,8 +18,8 @@ ASSETS = os.path.join(BASE, "tools", "assets")
 RES = os.path.join(BASE, "app", "res")
 PREVIEW = os.path.join(ASSETS, "icon_preview_512.png")
 
-TEXT_COLOR = (74, 66, 58)      # 深棕文字，和 2048n_m 一致
-MASK_ALPHA = 110               # 白色蒙版不透明度 (0~255)
+TEXT_COLOR = (46, 38, 32)      # 深棕文字 #2E2620（比 2048n_m 原版更深）
+MASK_ALPHA = 13                # 白色蒙版 5% 不透明度 (0~255)
 LINES = ("CH", "EN")
 
 DENSITIES = {
@@ -61,8 +61,8 @@ def cover_square(img, size):
 
 
 def render(size, background):
-    # 背景图 + 很轻的虚化：保留星空细节，同时让文字区域不过于杂乱
-    bg = cover_square(background, size).filter(ImageFilter.GaussianBlur(size / 1500.0))
+    # 重虚化：沿用 2048n_m 原版的 1/48
+    bg = cover_square(background, size).filter(ImageFilter.GaussianBlur(size / 48.0))
 
     # 白色半透明蒙版，让文字更清楚
     mask = Image.new("RGBA", (size, size), (255, 255, 255, MASK_ALPHA))
