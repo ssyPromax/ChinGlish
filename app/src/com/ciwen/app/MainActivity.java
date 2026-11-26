@@ -29,6 +29,7 @@ import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
+import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.PopupMenu;
 import android.widget.ScrollView;
@@ -86,11 +87,11 @@ public class MainActivity extends Activity {
     private ImageView sendButton;
     private TextView emptyHint;
     private TextView setupBanner;
-    private TextView btnMore;
-    private TextView btnTheme;
-    private TextView btnNewChat;
-    private TextView btnVocab;
-    private TextView btnHistory;
+    private ImageView btnMore;
+    private ImageView btnTheme;
+    private View btnNewChat;
+    private View btnVocab;
+    private View btnHistory;
     private ScrollView mainScroll;
     private LinearLayout lookupPanel;
     private LinearLayout chatContainer;
@@ -278,7 +279,7 @@ public class MainActivity extends Activity {
 
     private void updateThemeButton() {
         boolean dark = settings.isDarkMode();
-        btnTheme.setText(dark ? "☀" : "☾");
+        btnTheme.setImageResource(dark ? R.drawable.ic_sun : R.drawable.ic_moon);
         btnTheme.setContentDescription(getString(
                 dark ? R.string.switch_to_light : R.string.switch_to_dark));
     }
@@ -516,8 +517,9 @@ public class MainActivity extends Activity {
         TextView label = new TextView(this);
         label.setText(text);
         label.setTextColor(getColor(R.color.accent));
-        label.setTextSize(11);
-        label.setPadding(dp(2), dp(6), dp(2), dp(6));
+        label.setTextSize(12);
+        label.setTypeface(Typeface.DEFAULT_BOLD);
+        label.setPadding(dp(2), dp(8), dp(2), dp(4));
         lookupPanel.addView(label);
     }
 
@@ -528,7 +530,7 @@ public class MainActivity extends Activity {
         card.setPadding(dp(16), dp(14), dp(16), dp(14));
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        params.topMargin = dp(2);
+        params.topMargin = dp(8);
         card.setLayoutParams(params);
         return card;
     }
@@ -613,7 +615,7 @@ public class MainActivity extends Activity {
     private void updateFavLabel(TextView button, String word) {
         boolean saved = settings.isVocab(word);
         button.setText(saved ? R.string.favorited : R.string.favorite);
-        button.setTextColor(getColor(saved ? R.color.green : R.color.muted));
+        button.setTextColor(getColor(saved ? R.color.accent_dark : R.color.accent));
     }
 
     private void showZhEntries(final List<DictionaryDb.ZhEntry> entries) {
@@ -878,7 +880,7 @@ public class MainActivity extends Activity {
             final String prompt = prompts.get(i);
             TextView chip = new TextView(this);
             chip.setText(label);
-            chip.setTextColor(getColor(R.color.text));
+            chip.setTextColor(getColor(R.color.accent));
             chip.setTextSize(13);
             chip.setBackgroundResource(R.drawable.bg_chip);
             chip.setPadding(dp(13), dp(7), dp(13), dp(7));
@@ -1081,6 +1083,7 @@ public class MainActivity extends Activity {
         sendButton.setEnabled(true);
         sendButton.setAlpha(1f);
         sendButton.setImageResource(streaming ? R.drawable.ic_stop : R.drawable.ic_send);
+        sendButton.setColorFilter(getColor(R.color.accent_on));
         sendButton.setContentDescription(getString(
                 streaming ? R.string.btn_stop : R.string.btn_send));
     }
@@ -1090,11 +1093,11 @@ public class MainActivity extends Activity {
         bubble.setText(text);
         bubble.setTextSize(15);
         bubble.setLineSpacing(dp(3), 1f);
-        bubble.setPadding(dp(13), dp(10), dp(13), dp(10));
-        bubble.setMaxWidth((int) (getResources().getDisplayMetrics().widthPixels * 0.88f));
+        bubble.setPadding(dp(15), dp(12), dp(15), dp(12));
         if (user) {
-            bubble.setTextColor(Color.WHITE);
+            bubble.setTextColor(getColor(R.color.on_selected));
             bubble.setBackgroundResource(R.drawable.bg_bubble_user);
+            bubble.setMaxWidth((int) (getResources().getDisplayMetrics().widthPixels * 0.82f));
         } else {
             bubble.setTextColor(getColor(R.color.text));
             bubble.setBackgroundResource(R.drawable.bg_bubble_ai);
@@ -1106,9 +1109,10 @@ public class MainActivity extends Activity {
         wrapper.setGravity(user ? Gravity.END : Gravity.START);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        params.topMargin = dp(8);
+        params.topMargin = dp(10);
         wrapper.addView(bubble, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                user ? ViewGroup.LayoutParams.WRAP_CONTENT : ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
         chatContainer.addView(wrapper, params);
         return bubble;
     }
@@ -1148,6 +1152,32 @@ public class MainActivity extends Activity {
     // Dialogs and menus
     // ---------------------------------------------------------------------
 
+    /** Applies the List-style rounded dialog and sentence-case text buttons. */
+    private AlertDialog showStyledDialog(AlertDialog.Builder builder) {
+        final AlertDialog dialog = builder.create();
+        dialog.setOnShowListener(new DialogInterface.OnShowListener() {
+            @Override
+            public void onShow(DialogInterface ignored) {
+                styleDialogButton(dialog, AlertDialog.BUTTON_POSITIVE);
+                styleDialogButton(dialog, AlertDialog.BUTTON_NEGATIVE);
+                styleDialogButton(dialog, AlertDialog.BUTTON_NEUTRAL);
+            }
+        });
+        dialog.show();
+        return dialog;
+    }
+
+    private void styleDialogButton(AlertDialog dialog, int which) {
+        Button button = dialog.getButton(which);
+        if (button == null) {
+            return;
+        }
+        button.setAllCaps(false);
+        button.setTypeface(Typeface.DEFAULT_BOLD);
+        button.setTextColor(getColor(which == AlertDialog.BUTTON_NEGATIVE
+                ? R.color.muted : R.color.accent));
+    }
+
     private void showOverflowMenu() {
         PopupMenu popup = new PopupMenu(this, btnMore);
         popup.getMenu().add(0, 4, 1, getString(R.string.settings));
@@ -1177,7 +1207,7 @@ public class MainActivity extends Activity {
         keyInput.setText(settings.getApiKey());
         modelInput.setText(settings.getModel());
 
-        new AlertDialog.Builder(this)
+        AlertDialog.Builder builder = new AlertDialog.Builder(this)
                 .setTitle(R.string.settings_title)
                 .setView(view)
                 .setPositiveButton(R.string.save, new DialogInterface.OnClickListener() {
@@ -1190,8 +1220,8 @@ public class MainActivity extends Activity {
                         toast(R.string.saved);
                     }
                 })
-                .setNegativeButton(R.string.cancel, null)
-                .show();
+                .setNegativeButton(R.string.cancel, null);
+        showStyledDialog(builder);
     }
 
     private void showHistoryDialog() {
@@ -1201,7 +1231,7 @@ public class MainActivity extends Activity {
             return;
         }
         String[] items = history.toArray(new String[0]);
-        new AlertDialog.Builder(this)
+        AlertDialog.Builder builder = new AlertDialog.Builder(this)
                 .setTitle(R.string.history)
                 .setItems(items, new DialogInterface.OnClickListener() {
                     @Override
@@ -1219,8 +1249,8 @@ public class MainActivity extends Activity {
                         settings.clearHistory();
                         toast("历史已清空");
                     }
-                })
-                .show();
+                });
+        showStyledDialog(builder);
     }
 
     private void showVocabDialog() {
@@ -1232,7 +1262,7 @@ public class MainActivity extends Activity {
         final List<String> words = new ArrayList<>(saved);
         java.util.Collections.reverse(words);
         String[] items = words.toArray(new String[0]);
-        new AlertDialog.Builder(this)
+        AlertDialog.Builder builder = new AlertDialog.Builder(this)
                 .setTitle(R.string.vocab)
                 .setItems(items, new DialogInterface.OnClickListener() {
                     @Override
@@ -1250,8 +1280,8 @@ public class MainActivity extends Activity {
                         settings.clearVocab();
                         toast("生词本已清空");
                     }
-                })
-                .show();
+                });
+        showStyledDialog(builder);
     }
 
     private void showAboutDialog() {
@@ -1261,7 +1291,7 @@ public class MainActivity extends Activity {
                     .append("（英汉） / ").append(dict.getZhCount()).append("（汉英）");
         }
         message.append("\n\n").append(GITHUB_REPO_URL);
-        AlertDialog dialog = new AlertDialog.Builder(this)
+        AlertDialog.Builder builder = new AlertDialog.Builder(this)
                 .setTitle(getString(R.string.about) + " " + getString(R.string.app_name))
                 .setMessage(message.toString())
                 .setPositiveButton(R.string.check_update, new DialogInterface.OnClickListener() {
@@ -1276,18 +1306,15 @@ public class MainActivity extends Activity {
                         openUrl(GITHUB_REPO_URL);
                     }
                 })
-                .setNegativeButton(R.string.close, null)
-                .show();
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setAllCaps(false);
-        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setAllCaps(false);
-        dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setAllCaps(false);
+                .setNegativeButton(R.string.close, null);
+        showStyledDialog(builder);
     }
 
     private String getVersionName() {
         try {
             return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
         } catch (Exception ignored) {
-            return "1.3.3";
+            return "1.4.0";
         }
     }
 
@@ -1365,7 +1392,7 @@ public class MainActivity extends Activity {
             return;
         }
         if (info.error != null) {
-            new AlertDialog.Builder(this)
+            AlertDialog.Builder error = new AlertDialog.Builder(this)
                     .setTitle(R.string.check_update_failed)
                     .setMessage(info.error + "\n\n" + GITHUB_REPO_URL)
                     .setPositiveButton(R.string.open_github, new DialogInterface.OnClickListener() {
@@ -1374,13 +1401,13 @@ public class MainActivity extends Activity {
                             openUrl(GITHUB_REPO_URL);
                         }
                     })
-                    .setNegativeButton(R.string.close, null)
-                    .show();
+                    .setNegativeButton(R.string.close, null);
+            showStyledDialog(error);
             return;
         }
         String latest = info.version.replaceFirst("^[vV]", "");
         if (compareVersions(latest, current) > 0) {
-            new AlertDialog.Builder(this)
+            AlertDialog.Builder update = new AlertDialog.Builder(this)
                     .setTitle(getString(R.string.new_version_found) + " " + latest)
                     .setMessage(getString(R.string.current_version) + " " + current
                             + "\n\n" + info.downloadUrl)
@@ -1390,14 +1417,14 @@ public class MainActivity extends Activity {
                             openUrl(info.downloadUrl);
                         }
                     })
-                    .setNegativeButton(R.string.close, null)
-                    .show();
+                    .setNegativeButton(R.string.close, null);
+            showStyledDialog(update);
         } else {
-            new AlertDialog.Builder(this)
+            AlertDialog.Builder latestDialog = new AlertDialog.Builder(this)
                     .setTitle(R.string.already_latest)
                     .setMessage(getString(R.string.current_version) + " " + current)
-                    .setPositiveButton(R.string.close, null)
-                    .show();
+                    .setPositiveButton(R.string.close, null);
+            showStyledDialog(latestDialog);
         }
     }
 

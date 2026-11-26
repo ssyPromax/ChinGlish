@@ -100,7 +100,7 @@
             android:paddingEnd="14dp"
             android:paddingBottom="7dp"
             android:text="@string/favorite"
-            android:textColor="@color/muted"
+            android:textColor="@color/accent"
             android:textSize="13sp" />
 
         <TextView
@@ -116,7 +116,7 @@
             android:paddingEnd="14dp"
             android:paddingBottom="7dp"
             android:text="@string/copy"
-            android:textColor="@color/muted"
+            android:textColor="@color/accent"
             android:textSize="13sp" />
     </LinearLayout>
 </LinearLayout>

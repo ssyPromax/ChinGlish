@@ -1,5 +1,5 @@
 $ErrorActionPreference = 'Continue'
-$proj = 'C:\Users\sss15\Documents\deepseek-harness\default-workspace\ciwen-app'
+$proj = 'D:\.dswork\App\ChinGlish'
 $sdk = "$env:LOCALAPPDATA\Android\Sdk"
 $jdk = 'C:\Program Files\Java\jdk-21.0.11'
 $python = 'D:\Python 3.14.6\python.exe'
@@ -19,7 +19,7 @@ $dist = "$proj\dist"
 $apkRaw = "$build\app-raw.apk"
 $apkDex = "$build\app-with-dex.apk"
 $apkAligned = "$build\app-aligned.apk"
-$apkFinal = "$dist\chinglish-1.3.apk"
+$apkFinal = "$dist\chinglish-1.4.0.apk"
 $keystore = "$proj\tools\ciwen.keystore"
 
 $env:JAVA_HOME = $jdk
