@@ -62,7 +62,7 @@ def cover_square(img, size):
 
 def render(size, background):
     # 背景图 + 很轻的虚化：保留星空细节，同时让文字区域不过于杂乱
-    bg = cover_square(background, size).filter(ImageFilter.GaussianBlur(size / 500.0))
+    bg = cover_square(background, size).filter(ImageFilter.GaussianBlur(size / 1500.0))
 
     # 白色半透明蒙版，让文字更清楚
     mask = Image.new("RGBA", (size, size), (255, 255, 255, MASK_ALPHA))
