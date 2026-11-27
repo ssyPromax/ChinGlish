@@ -71,7 +71,10 @@ public class MainActivity extends Activity {
                     + "   最后写“易错点”编号列表；如果有近义词/反义词，另起一节编号列出。\n"
                     + "   词条格式要求纯文本，不要使用 Markdown 列表符号，不要输出“//”注释，不要解释格式本身。\n"
                     + "4. 其他问题可以使用少量 Markdown（粗体、列表、代码），不要堆砌标题。\n"
-                    + "5. 不确定的信息要明确说明，不要编造。";
+                    + "5. 不确定的信息要明确说明，不要编造。\n"
+                    + "6. 当用户直接发来一个完整句子或段落（不是问题、指令或单词）时，"
+                    + "把它当作待翻译/语法分析的语言材料：先翻译，再分析语法结构和重点词汇，"
+                    + "不要当作普通聊天，也不要反问。";
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final List<ChatMessage> conversation = new ArrayList<>();
@@ -115,6 +118,7 @@ public class MainActivity extends Activity {
     private StringBuilder streamingText;
     private long lastScrollAt;
     private boolean pendingAutoKeyboard;
+    private Runnable pendingHistory;
 
     @Override
     protected void attachBaseContext(Context newBase) {
@@ -198,6 +202,7 @@ public class MainActivity extends Activity {
 
             @Override
             public void afterTextChanged(Editable s) {
+                cancelPendingHistory();
                 currentQuery = s == null ? "" : s.toString().trim();
                 if (currentQuery.isEmpty()) {
                     lookupSeq++;
@@ -395,6 +400,41 @@ public class MainActivity extends Activity {
         handler.postDelayed(pendingLookup, 120);
     }
 
+    /** History is written only after the query has been stable for a while. */
+    private void scheduleHistoryRecord(final String query) {
+        cancelPendingHistory();
+        if (query == null || query.isEmpty()) {
+            return;
+        }
+        if (!containsChinese(query) && query.length() == 1) {
+            return; // avoid one-letter prefixes such as "a"
+        }
+        pendingHistory = new Runnable() {
+            @Override
+            public void run() {
+                pendingHistory = null;
+                if (query.equals(currentQuery)) {
+                    settings.addHistory(query);
+                }
+            }
+        };
+        handler.postDelayed(pendingHistory, 1200);
+    }
+
+    private void cancelPendingHistory() {
+        if (pendingHistory != null) {
+            handler.removeCallbacks(pendingHistory);
+            pendingHistory = null;
+        }
+    }
+
+    private void recordHistoryNow(String query) {
+        cancelPendingHistory();
+        if (query != null && !query.trim().isEmpty()) {
+            settings.addHistory(query.trim());
+        }
+    }
+
     private void performLookup(final String raw) {
         final String query = raw == null ? "" : raw.trim();
         if (query.isEmpty()) {
@@ -466,6 +506,7 @@ public class MainActivity extends Activity {
     }
 
     private void renderResult(String query, LookupResult result) {
+        cancelPendingHistory();
         lookupPanel.removeAllViews();
         lookupPanel.setVisibility(View.GONE);
         currentEntry = null;
@@ -474,12 +515,12 @@ public class MainActivity extends Activity {
             case LookupResult.WORD:
                 showWordCard(result.word);
                 setChips("word", result.word.word);
-                settings.addHistory(result.word.word);
+                scheduleHistoryRecord(result.word.word);
                 break;
             case LookupResult.ZH:
                 showZhEntries(result.zhList);
                 setChips("zh", query);
-                settings.addHistory(query);
+                scheduleHistoryRecord(query);
                 break;
             case LookupResult.ZH_SUGGEST:
                 showZhSuggestions(result.zhList);
@@ -688,6 +729,7 @@ public class MainActivity extends Activity {
             row.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
+                    recordHistoryNow(entry.term);
                     input.setText(entry.term);
                     input.setSelection(input.getText().length());
                     input.requestFocus();
@@ -732,6 +774,7 @@ public class MainActivity extends Activity {
             row.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
+                    recordHistoryNow(entry.word);
                     input.setText(entry.word);
                     input.setSelection(input.getText().length());
                     input.requestFocus();
@@ -915,7 +958,11 @@ public class MainActivity extends Activity {
             return;
         }
         if (isPlainWord(raw)) {
+            recordHistoryNow(raw);
             sendPrompt(shorten(raw, 32), wordDetailPrompt(raw));
+        } else if (shouldAnalyzeSentence(raw)) {
+            recordHistoryNow(raw);
+            sendPrompt("整句 · " + shorten(raw, 26), sentenceAnalysisPrompt(raw));
         } else {
             sendPrompt(shorten(raw, 32), raw);
         }
@@ -933,6 +980,49 @@ public class MainActivity extends Activity {
             return false;
         }
         return value.split("\\s+").length <= 3;
+    }
+
+    /**
+     * A declarative sentence / paragraph should be translated and parsed,
+     * not passed through as a chat message. Obvious questions and commands
+     * stay in normal conversation mode.
+     */
+    private static boolean shouldAnalyzeSentence(String text) {
+        String value = text == null ? "" : text.trim();
+        if (value.isEmpty() || looksLikeQuestionOrCommand(value)) {
+            return false;
+        }
+        if (containsChinese(value)) {
+            return true;
+        }
+        return looksLikeEnglishSentence(value) || value.split("\\s+").length >= 4;
+    }
+
+    private static boolean looksLikeQuestionOrCommand(String text) {
+        String value = text.trim();
+        if (value.endsWith("?") || value.endsWith("？")) {
+            return true;
+        }
+        String lower = value.toLowerCase(Locale.ROOT);
+        if (lower.matches("^(what|why|how|when|where|who|whom|whose|which|is|are|am|was|were|"
+                + "do|does|did|can|could|would|should|will|shall|may|might|have|has|had|"
+                + "please|translate|explain|tell|give|write|make|help)\\b.*")) {
+            return true;
+        }
+        return value.matches("^(怎么|如何|为什么|为啥|什么|哪|谁|是否|能不能|可不可以|可以|"
+                + "请问|帮我|请|翻译|解释|告诉我|说说|写|给).*");
+    }
+
+    private static String sentenceAnalysisPrompt(String text) {
+        boolean chinese = containsChinese(text);
+        return "请把下面的内容当作一段需要翻译和语法分析的语言材料，而不是用户对你说的话。\n"
+                + "请用简体中文回答，严格按以下结构输出：\n"
+                + "1. 翻译：" + (chinese ? "先给自然的英文翻译" : "先给自然的中文翻译") + "\n"
+                + "2. 语法结构：逐句分析句子成分、时态/语态、从句和特殊结构\n"
+                + "3. 重点词汇：列出 2~5 个关键词或短语及含义\n"
+                + "4. 语气/易错点：如果有就简要说明\n"
+                + "不要寒暄、不要反问，不要把它当作普通聊天。\n\n"
+                + "材料：\n" + text;
     }
 
     private static String wordDetailPrompt(String word) {
@@ -1314,7 +1404,7 @@ public class MainActivity extends Activity {
         try {
             return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
         } catch (Exception ignored) {
-            return "1.4.0";
+            return "1.4.1";
         }
     }
 
