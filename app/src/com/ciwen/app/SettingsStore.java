@@ -19,6 +19,8 @@ public class SettingsStore {
     private static final String K_VOCAB = "vocab";
     private static final String K_DICT_VERSION = "dict_version";
     private static final String K_DARK_MODE = "dark_mode";
+    private static final String K_LAST_UPDATE_CHECK = "last_update_check";
+    private static final String K_LAST_NOTIFIED_UPDATE = "last_notified_update";
 
     private final SharedPreferences prefs;
 
@@ -37,6 +39,22 @@ public class SettingsStore {
 
     public void setDarkMode(boolean dark) {
         prefs.edit().putBoolean(K_DARK_MODE, dark).apply();
+    }
+
+    public long getLastUpdateCheck() {
+        return prefs.getLong(K_LAST_UPDATE_CHECK, 0L);
+    }
+
+    public void setLastUpdateCheck(long millis) {
+        prefs.edit().putLong(K_LAST_UPDATE_CHECK, millis).apply();
+    }
+
+    public String getLastNotifiedUpdate() {
+        return prefs.getString(K_LAST_NOTIFIED_UPDATE, "");
+    }
+
+    public void setLastNotifiedUpdate(String version) {
+        prefs.edit().putString(K_LAST_NOTIFIED_UPDATE, version == null ? "" : version).apply();
     }
 
     public String getApiKey() {

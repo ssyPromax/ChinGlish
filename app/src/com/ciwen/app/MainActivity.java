@@ -1,16 +1,23 @@
 package com.ciwen.app;
 
+import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -56,6 +63,10 @@ public class MainActivity extends Activity {
     private static final String GITHUB_REPO_URL = "https://github.com/ssyPromax/ChinGlish";
     private static final String GITHUB_RELEASES_API =
             "https://api.github.com/repos/ssyPromax/ChinGlish/releases/latest";
+    private static final String UPDATE_CHANNEL_ID = "app_updates";
+    private static final int UPDATE_NOTIFICATION_ID = 1400;
+    private static final int REQUEST_POST_NOTIFICATIONS = 1001;
+    private static final long UPDATE_CHECK_INTERVAL_MS = 12L * 60L * 60L * 1000L;
 
     private static final String SYSTEM_PROMPT =
             "你是「ChinGlish」App 里的中英双语词典与语言学习助手。用户先用完全离线的本地词典查词，"
@@ -120,6 +131,7 @@ public class MainActivity extends Activity {
     private long lastScrollAt;
     private boolean pendingAutoKeyboard;
     private Runnable pendingHistory;
+    private UpdateInfo pendingNotificationUpdate;
 
     @Override
     protected void attachBaseContext(Context newBase) {
@@ -155,6 +167,12 @@ public class MainActivity extends Activity {
             pendingAutoKeyboard = true;
             input.requestFocus();
         }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        maybeCheckForUpdates();
     }
 
     @Override
@@ -1406,7 +1424,7 @@ public class MainActivity extends Activity {
         try {
             return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
         } catch (Exception ignored) {
-            return "1.4.3";
+            return "1.4.4";
         }
     }
 
@@ -1425,6 +1443,104 @@ public class MainActivity extends Activity {
                 });
             }
         });
+    }
+
+    /** Silent, throttled update check that may post a system notification. */
+    private void maybeCheckForUpdates() {
+        if (settings == null || worker == null) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        if (now - settings.getLastUpdateCheck() < UPDATE_CHECK_INTERVAL_MS) {
+            return;
+        }
+        settings.setLastUpdateCheck(now);
+        worker.execute(new Runnable() {
+            @Override
+            public void run() {
+                final UpdateInfo info = fetchLatestRelease();
+                handler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        onSilentUpdateResult(info);
+                    }
+                });
+            }
+        });
+    }
+
+    private void onSilentUpdateResult(UpdateInfo info) {
+        if (isFinishing() || info == null || info.error != null) {
+            return;
+        }
+        String latest = info.version.replaceFirst("^[vV]", "");
+        String current = getVersionName();
+        if (compareVersions(latest, current) <= 0) {
+            return;
+        }
+        if (latest.equals(settings.getLastNotifiedUpdate())) {
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) {
+            pendingNotificationUpdate = info;
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},
+                    REQUEST_POST_NOTIFICATIONS);
+            return;
+        }
+        postUpdateNotification(info);
+    }
+
+    private void postUpdateNotification(UpdateInfo info) {
+        String latest = info.version.replaceFirst("^[vV]", "");
+        String current = getVersionName();
+        NotificationManager manager =
+                (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        if (manager == null) {
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            NotificationChannel channel = new NotificationChannel(
+                    UPDATE_CHANNEL_ID,
+                    getString(R.string.update_channel_name),
+                    NotificationManager.IMPORTANCE_DEFAULT);
+            channel.setDescription(getString(R.string.update_channel_description));
+            manager.createNotificationChannel(channel);
+        }
+        Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(info.downloadUrl));
+        PendingIntent pendingIntent = PendingIntent.getActivity(
+                this, UPDATE_NOTIFICATION_ID, intent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        String text = getString(R.string.update_notification_text, latest, current);
+        Notification notification = new Notification.Builder(this, UPDATE_CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_stat_update)
+                .setContentTitle(getString(R.string.update_notification_title))
+                .setContentText(text)
+                .setStyle(new Notification.BigTextStyle().bigText(text))
+                .setContentIntent(pendingIntent)
+                .setAutoCancel(true)
+                .setPriority(Notification.PRIORITY_DEFAULT)
+                .build();
+        manager.notify(UPDATE_NOTIFICATION_ID, notification);
+        settings.setLastNotifiedUpdate(latest);
+        pendingNotificationUpdate = null;
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions,
+                                           int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != REQUEST_POST_NOTIFICATIONS) {
+            return;
+        }
+        if (grantResults.length > 0
+                && grantResults[0] == PackageManager.PERMISSION_GRANTED
+                && pendingNotificationUpdate != null) {
+            postUpdateNotification(pendingNotificationUpdate);
+        } else {
+            pendingNotificationUpdate = null;
+        }
     }
 
     private UpdateInfo fetchLatestRelease() {

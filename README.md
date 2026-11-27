@@ -1,4 +1,4 @@
-# ChinGlish 1.4.3
+# ChinGlish 1.4.4
 
 > 一个无广告的安卓「离线中英词典 + DeepSeek 深度问答」小工具。
 > 最低 Android 8.0（minSdk 26）。
@@ -7,6 +7,15 @@
 > **源码仓库**：<https://github.com/ssyPromax/ChinGlish>
 >
 > 显示名 **ChinGlish**；包名 `com.ciwen.app`。可直接覆盖安装旧版并保留数据。
+
+## 本版改动（1.4.4）
+
+- **版本更新通知**：App 启动/回到前台时，最多每 12 小时静默检查一次 GitHub 最新 Release；发现更高版本时通过系统通知提醒，点击通知直接打开 APK 下载地址。
+- Android 13+ 首次需要通知权限；同一版本只提醒一次，可在系统通知设置中关闭。
+- 这是**本地通知**：App 打开或回到前台时才检查；没有服务器/FCM 常驻推送，App 完全关闭时不会主动收到新版本通知。
+- 版本号：versionCode 12 / versionName 1.4.4。
+
+![版本更新通知](docs/v14_4_notification.png)
 
 ## 本版改动（1.4.3）
 
@@ -62,11 +71,11 @@
 - **快速入口**：桌面小组件、长按图标快捷方式、系统分享/划词入口。
 - **主题**：右上角太阳/月亮线性图标切换深色/浅色，选择会保存。
 - **本地数据**：生词本、查询历史、API Key 全部保存在手机本地。
-- **干净权限**：只申请 `INTERNET`；没有广告/统计 SDK；只有点击发送或快捷按钮时才访问网络。
+- **干净权限**：只申请 `INTERNET` 和 `POST_NOTIFICATIONS`（版本更新提醒）；没有广告/统计 SDK；只在发送问答、点击快捷按钮或检查更新时访问网络。
 
 ## 安装
 
-1. 从 [Releases](https://github.com/ssyPromax/ChinGlish/releases/latest) 下载 `chinglish-1.4.3.apk`。
+1. 从 [Releases](https://github.com/ssyPromax/ChinGlish/releases/latest) 下载 `chinglish-1.4.4.apk`。
 2. 传到手机后点开安装；系统提示「安装未知应用」时允许。
 3. 首次启动会把内置词典解压到 App 私有目录（约 25 MB，通常几秒）。
 4. 点击顶部「未配置 DeepSeek · 点此填写 API Key」，或 **⋮ → 设置 DeepSeek**：
@@ -94,7 +103,7 @@
 
 - API Key 存放在 App 私有 `SharedPreferences`（未额外加密）；请求只发送到 `https://api.deepseek.com/chat/completions`。
 - 「检查更新」只访问 `https://api.github.com/repos/ssyPromax/ChinGlish/releases/latest`。
-- App 不包含广告或统计 SDK；不申请存储、电话、定位、麦克风等权限；`allowBackup=false`。
+- App 不包含广告或统计 SDK；不申请存储、电话、定位、麦克风等权限；只额外申请通知权限用于版本更新提醒；`allowBackup=false`。
 - App 本身免费；DeepSeek API 按 token 计费，费用以官网价格为准。日常查词不产生任何费用。
 
 ## 已知限制
@@ -118,7 +127,8 @@
 - 流式回答时按钮变方形停止键、结束后恢复（本地 SSE mock）；
 - 词条详解请求内容：确认发给 DeepSeek 的 prompt 包含 `单词 / 音标 / 词形变化`、词性例句、固定搭配、易错点、近反义词等约束；
 - 分享/划词入口、设置对话框、生词本、查询历史、401 错误提示；
-- 关于页、GitHub 仓库按钮、检查更新（发布 `v1.4.3` 后）。
+- 关于页、GitHub 仓库按钮、检查更新（发布 `v1.4.4` 后）；
+- 更新通知：安装 1.4.4 后构造临时 Release `v9.9.9`，App 启动成功弹出「发现新版本」通知，点击目标为下载页；测试后已删除临时 Release/tag。
 
 **未验证**：真机 TTS、桌面小组件实际添加、真实 API Key 的成功回答与最终排版。
 
@@ -161,10 +171,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/build_apk.ps1
 
 ## 校验
 
-`chinglish-1.4.3.apk` 的 SHA-256：
+`chinglish-1.4.4.apk` 的 SHA-256：
 
 ```
-F98548F1FCE2817D79AE174BD8B842BC5E8F40329070C537D74C960E9E8C5E45
+02216487603779EE2F89F9E5A93E04D497CB84C5393313A08070BAC0061C0410
 ```
 
 ## 后续可加
