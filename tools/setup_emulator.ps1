@@ -1,6 +1,6 @@
 $ErrorActionPreference = 'Continue'
 $sdk = "$env:LOCALAPPDATA\Android\Sdk"
-$proj = 'C:\Users\sss15\Documents\deepseek-harness\default-workspace\ciwen-app'
+$proj = 'D:\.dswork\App\ChinGlish'
 $toolsDir = Join-Path $proj 'tools'
 $zip = Join-Path $env:TEMP 'commandlinetools-win.zip'
 $extract = Join-Path $env:TEMP 'cmdline-tools-extract'

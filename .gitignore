@@ -7,6 +7,8 @@ dist/
 
 # Large downloaded dictionary sources (not part of the source repo)
 data/raw/
+# Compiled dictionary (regenerate with: py tools\build_dict.py)
+app/assets/dict.db
 
 # Local screenshots (docs/ holds the images used in README)
 shots/
@@ -25,3 +27,6 @@ tools/assets/DejaVuSans-Bold.ttf
 
 # SDK / emulator helper output
 tools/sdkmanager_list.txt
+
+# Stray UI backups
+.ui-backup/
