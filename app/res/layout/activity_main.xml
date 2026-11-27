@@ -197,6 +197,7 @@
 
     <!-- Section title, like List's “今天的待办事项” -->
     <LinearLayout
+        android:id="@+id/sectionHeader"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"

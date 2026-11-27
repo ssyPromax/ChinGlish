@@ -95,6 +95,7 @@ public class MainActivity extends Activity {
     private View btnNewChat;
     private View btnVocab;
     private View btnHistory;
+    private View sectionHeader;
     private ScrollView mainScroll;
     private LinearLayout lookupPanel;
     private LinearLayout chatContainer;
@@ -183,6 +184,7 @@ public class MainActivity extends Activity {
         btnNewChat = findViewById(R.id.btnNewChat);
         btnVocab = findViewById(R.id.btnVocab);
         btnHistory = findViewById(R.id.btnHistory);
+        sectionHeader = findViewById(R.id.sectionHeader);
         mainScroll = findViewById(R.id.mainScroll);
         lookupPanel = findViewById(R.id.lookupPanel);
         chatContainer = findViewById(R.id.chatContainer);
@@ -204,6 +206,7 @@ public class MainActivity extends Activity {
             public void afterTextChanged(Editable s) {
                 cancelPendingHistory();
                 currentQuery = s == null ? "" : s.toString().trim();
+                sectionHeader.setVisibility(currentQuery.isEmpty() ? View.VISIBLE : View.GONE);
                 if (currentQuery.isEmpty()) {
                     lookupSeq++;
                     clearLookup();
@@ -589,7 +592,6 @@ public class MainActivity extends Activity {
 
     private void showWordCard(final DictionaryDb.Entry entry) {
         currentEntry = entry;
-        addSectionLabel(getString(R.string.local_dictionary) + " · 离线");
         View card = LayoutInflater.from(this).inflate(R.layout.view_word_card, lookupPanel, false);
 
         TextView word = card.findViewById(R.id.cardWord);
@@ -1404,7 +1406,7 @@ public class MainActivity extends Activity {
         try {
             return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
         } catch (Exception ignored) {
-            return "1.4.1";
+            return "1.4.2";
         }
     }
 

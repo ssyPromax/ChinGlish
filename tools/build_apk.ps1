@@ -19,7 +19,7 @@ $dist = "$proj\dist"
 $apkRaw = "$build\app-raw.apk"
 $apkDex = "$build\app-with-dex.apk"
 $apkAligned = "$build\app-aligned.apk"
-$apkFinal = "$dist\chinglish-1.4.1.apk"
+$apkFinal = "$dist\chinglish-1.4.2.apk"
 $keystore = "$proj\tools\ciwen.keystore"
 
 $env:JAVA_HOME = $jdk

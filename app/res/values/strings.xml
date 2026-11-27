@@ -27,6 +27,7 @@
     <string name="lookup_not_ready">词典还在加载，请稍等…</string>
     <string name="no_result">本地词典没有收录这个词</string>
     <string name="local_dictionary">本地词典</string>
+    <string name="local_dictionary_offline">本地词典 · 离线</string>
     <string name="chinese_dictionary">汉英反查</string>
     <string name="suggestions">相近词条</string>
     <string name="sentence_hint">本地词典只收单词，整句交给 DeepSeek 处理。</string>
@@ -52,7 +53,7 @@
     <string name="empty_history">还没有查询记录</string>
     <string name="empty_vocab">还没有收藏单词</string>
     <string name="learn_more">了解 ChinGlish</string>
-    <string name="about_text">ChinGlish 1.4.1\n\n离线词典：ECDICT（MIT）+ ipa-dict（MIT）+ CC-CEDICT（CC BY-SA 4.0），详见 assets/NOTICES.txt。\n\nDeepSeek 问答使用你自己的 API Key；请求只发送到 api.deepseek.com，不收集任何统计信息。</string>
+    <string name="about_text">ChinGlish 1.4.2\n\n离线词典：ECDICT（MIT）+ ipa-dict（MIT）+ CC-CEDICT（CC BY-SA 4.0），详见 assets/NOTICES.txt。\n\nDeepSeek 问答使用你自己的 API Key；请求只发送到 api.deepseek.com，不收集任何统计信息。</string>
     <string name="check_update">检查更新</string>
     <string name="github_repo">GitHub 仓库</string>
     <string name="checking_update">正在检查更新…</string>
