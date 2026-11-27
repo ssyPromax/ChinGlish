@@ -1395,7 +1395,8 @@ public class MainActivity extends Activity {
     }
 
     private void showAboutDialog() {
-        StringBuilder message = new StringBuilder(getString(R.string.about_text));
+        StringBuilder message = new StringBuilder("ChinGlish ").append(getVersionName())
+                .append("\n\n").append(getString(R.string.about_text));
         if (dictReady) {
             message.append("\n\n本地词条：").append(dict.getWordCount())
                     .append("（英汉） / ").append(dict.getZhCount()).append("（汉英）");
@@ -1427,7 +1428,7 @@ public class MainActivity extends Activity {
         try {
             return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
         } catch (Exception ignored) {
-            return "1.4.4";
+            return "1.4.5";
         }
     }
 
@@ -1563,6 +1564,11 @@ public class MainActivity extends Activity {
             connection.setRequestProperty("User-Agent", "ChinGlish");
             int code = connection.getResponseCode();
             if (code != HttpURLConnection.HTTP_OK) {
+                // 匿名 API 被限流（403）时改走 releases/latest 的 302，避免误报更新失败
+                UpdateInfo fallback = fetchLatestReleaseViaRedirect();
+                if (fallback != null) {
+                    return fallback;
+                }
                 return UpdateInfo.error("GitHub 返回 HTTP " + code);
             }
             StringBuilder raw = new StringBuilder();
@@ -1597,6 +1603,44 @@ public class MainActivity extends Activity {
         } catch (Exception e) {
             String message = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
             return UpdateInfo.error(message);
+        } finally {
+            if (connection != null) {
+                connection.disconnect();
+            }
+        }
+    }
+
+    /** 兜底：读取 releases/latest 的 302 Location 拿 tag，再拼出 APK 地址（不消耗 API 配额）。 */
+    private UpdateInfo fetchLatestReleaseViaRedirect() {
+        HttpURLConnection connection = null;
+        try {
+            URL url = new URL(GITHUB_REPO_URL + "/releases/latest");
+            connection = (HttpURLConnection) url.openConnection();
+            connection.setInstanceFollowRedirects(false);
+            connection.setConnectTimeout(15000);
+            connection.setReadTimeout(20000);
+            connection.setRequestProperty("User-Agent", "ChinGlish");
+            int code = connection.getResponseCode();
+            if (code < 300 || code >= 400) {
+                return null;
+            }
+            String location = connection.getHeaderField("Location");
+            if (location == null || location.isEmpty()) {
+                return null;
+            }
+            int tagIndex = location.lastIndexOf("/tag/");
+            if (tagIndex < 0) {
+                return null;
+            }
+            String tag = location.substring(tagIndex + "/tag/".length()).trim();
+            if (tag.isEmpty()) {
+                return null;
+            }
+            String version = tag.startsWith("v") || tag.startsWith("V") ? tag.substring(1) : tag;
+            String apkUrl = GITHUB_REPO_URL + "/releases/download/" + tag + "/chinglish-" + version + ".apk";
+            return UpdateInfo.ok(tag, apkUrl);
+        } catch (Exception e) {
+            return null;
         } finally {
             if (connection != null) {
                 connection.disconnect();
