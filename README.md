@@ -1,4 +1,4 @@
-# ChinGlish 1.4.2
+# ChinGlish 1.4.3
 
 > 一个无广告的安卓「离线中英词典 + DeepSeek 深度问答」小工具。
 > 最低 Android 8.0（minSdk 26）。
@@ -7,6 +7,13 @@
 > **源码仓库**：<https://github.com/ssyPromax/ChinGlish>
 >
 > 显示名 **ChinGlish**；包名 `com.ciwen.app`。可直接覆盖安装旧版并保留数据。
+
+## 本版改动（1.4.3）
+
+- 「新对话」快捷卡从反色样式改成与「生词本 / 查询历史」一致的白色卡片（深色主题下为同一深色卡片），文字颜色同步调整。
+- 版本号：versionCode 11 / versionName 1.4.3。
+
+![三张白色快捷卡](docs/v14_3_home.png)
 
 ## 本版改动（1.4.2）
 
@@ -59,7 +66,7 @@
 
 ## 安装
 
-1. 从 [Releases](https://github.com/ssyPromax/ChinGlish/releases/latest) 下载 `chinglish-1.4.2.apk`。
+1. 从 [Releases](https://github.com/ssyPromax/ChinGlish/releases/latest) 下载 `chinglish-1.4.3.apk`。
 2. 传到手机后点开安装；系统提示「安装未知应用」时允许。
 3. 首次启动会把内置词典解压到 App 私有目录（约 25 MB，通常几秒）。
 4. 点击顶部「未配置 DeepSeek · 点此填写 API Key」，或 **⋮ → 设置 DeepSeek**：
@@ -111,7 +118,7 @@
 - 流式回答时按钮变方形停止键、结束后恢复（本地 SSE mock）；
 - 词条详解请求内容：确认发给 DeepSeek 的 prompt 包含 `单词 / 音标 / 词形变化`、词性例句、固定搭配、易错点、近反义词等约束；
 - 分享/划词入口、设置对话框、生词本、查询历史、401 错误提示；
-- 关于页、GitHub 仓库按钮、检查更新（发布 `v1.4.2` 后）。
+- 关于页、GitHub 仓库按钮、检查更新（发布 `v1.4.3` 后）。
 
 **未验证**：真机 TTS、桌面小组件实际添加、真实 API Key 的成功回答与最终排版。
 
@@ -154,10 +161,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/build_apk.ps1
 
 ## 校验
 
-`chinglish-1.4.2.apk` 的 SHA-256：
+`chinglish-1.4.3.apk` 的 SHA-256：
 
 ```
-D46D991DE2F7BC0D8640445C174A60019FA9807EC379CF7681E2B7D3AAC75904
+F98548F1FCE2817D79AE174BD8B842BC5E8F40329070C537D74C960E9E8C5E45
 ```
 
 ## 后续可加

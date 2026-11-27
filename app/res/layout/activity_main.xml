@@ -82,7 +82,7 @@
             android:layout_width="0dp"
             android:layout_height="84dp"
             android:layout_weight="1"
-            android:background="@drawable/bg_quick_card_selected"
+            android:background="@drawable/bg_quick_card"
             android:clickable="true"
             android:focusable="true"
             android:gravity="center_vertical"
@@ -96,7 +96,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/new_chat"
-                android:textColor="@color/on_selected"
+                android:textColor="@color/text"
                 android:textSize="15sp"
                 android:textStyle="bold" />
 
@@ -105,7 +105,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
                 android:text="@string/quick_new_sub"
-                android:textColor="@color/on_selected_soft"
+                android:textColor="@color/muted"
                 android:textSize="10.5sp" />
         </LinearLayout>
 
