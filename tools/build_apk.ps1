@@ -1,3 +1,7 @@
+﻿param(
+    [switch]$Store   # store channel: disable in-app self-update, let the store update it
+)
+
 $ErrorActionPreference = 'Continue'
 $proj = 'D:\.dswork\App\ChinGlish'
 $sdk = "$env:LOCALAPPDATA\Android\Sdk"
@@ -19,7 +23,11 @@ $dist = "$proj\dist"
 $apkRaw = "$build\app-raw.apk"
 $apkDex = "$build\app-with-dex.apk"
 $apkAligned = "$build\app-aligned.apk"
-$apkFinal = "$dist\chinglish-1.4.4.apk"
+# 版本号从 AndroidManifest.xml 读，避免脚本里的文件名和实际版本脱节
+$manifestXml = [System.IO.File]::ReadAllText("$app\AndroidManifest.xml")
+$versionName = [regex]::Match($manifestXml, 'android:versionName="([^"]+)"').Groups[1].Value
+if ([string]::IsNullOrWhiteSpace($versionName)) { throw "无法从 AndroidManifest.xml 读取 versionName" }
+$apkFinal = if ($Store) { "$dist\chinglish-$versionName-store.apk" } else { "$dist\chinglish-$versionName.apk" }
 $keystore = "$proj\tools\ciwen.keystore"
 
 $env:JAVA_HOME = $jdk
@@ -34,6 +42,22 @@ if (-not (Test-Path "$app\AndroidManifest.xml")) { throw "manifest missing" }
 Remove-Item $build -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $gen, $classes, $dex, $dist | Out-Null
 
+# 渠道开关：生成 BuildFlags，决定是否保留应用内自更新
+$genSrc = "$build\gen-src\com\ciwen\app"
+New-Item -ItemType Directory -Force -Path $genSrc | Out-Null
+$selfUpdate = if ($Store) { 'false' } else { 'true' }
+$flags = @"
+package com.ciwen.app;
+
+/** 构建时生成，请勿手改。false = 商店渠道，由应用商店负责更新。 */
+final class BuildFlags {
+    private BuildFlags() {}
+    static final boolean SELF_UPDATE = $selfUpdate;
+}
+"@
+[System.IO.File]::WriteAllText("$genSrc\BuildFlags.java", $flags, [System.Text.UTF8Encoding]::new($false))
+"channel: " + $(if ($Store) { "store（关闭应用内自更新）" } else { "github（保留应用内自更新）" })
+
 "=== aapt2 compile ==="
 & $aapt2 compile --dir "$app\res" -o "$build\res.zip"
 if ($LASTEXITCODE -ne 0) { throw "aapt2 compile failed ($LASTEXITCODE)" }
@@ -45,6 +69,7 @@ if ($LASTEXITCODE -ne 0) { throw "aapt2 link failed ($LASTEXITCODE)" }
 "=== javac ==="
 $javaFiles = @(Get-ChildItem "$app\src" -Recurse -Filter *.java | ForEach-Object { $_.FullName })
 $javaFiles += @(Get-ChildItem $gen -Recurse -Filter *.java | ForEach-Object { $_.FullName })
+$javaFiles += @(Get-ChildItem "$build\gen-src" -Recurse -Filter *.java | ForEach-Object { $_.FullName })
 & "$jdk\bin\javac.exe" --release 8 -encoding UTF-8 -classpath $androidJar -d $classes $javaFiles
 if ($LASTEXITCODE -ne 0) { throw "javac failed ($LASTEXITCODE)" }
 

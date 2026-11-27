@@ -1404,12 +1404,6 @@ public class MainActivity extends Activity {
         AlertDialog.Builder builder = new AlertDialog.Builder(this)
                 .setTitle(getString(R.string.about) + " " + getString(R.string.app_name))
                 .setMessage(message.toString())
-                .setPositiveButton(R.string.check_update, new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface dialog, int which) {
-                        checkForUpdates();
-                    }
-                })
                 .setNeutralButton(R.string.github_repo, new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface dialog, int which) {
@@ -1417,6 +1411,15 @@ public class MainActivity extends Activity {
                     }
                 })
                 .setNegativeButton(R.string.close, null);
+        // 商店渠道由应用商店负责更新，不提供应用内检查更新入口。
+        if (BuildFlags.SELF_UPDATE) {
+            builder.setPositiveButton(R.string.check_update, new DialogInterface.OnClickListener() {
+                @Override
+                public void onClick(DialogInterface dialog, int which) {
+                    checkForUpdates();
+                }
+            });
+        }
         showStyledDialog(builder);
     }
 
@@ -1429,6 +1432,9 @@ public class MainActivity extends Activity {
     }
 
     private void checkForUpdates() {
+        if (!BuildFlags.SELF_UPDATE) {
+            return;
+        }
         toast(R.string.checking_update);
         final String current = getVersionName();
         worker.execute(new Runnable() {
@@ -1447,6 +1453,9 @@ public class MainActivity extends Activity {
 
     /** Silent, throttled update check that may post a system notification. */
     private void maybeCheckForUpdates() {
+        if (!BuildFlags.SELF_UPDATE) {
+            return;
+        }
         if (settings == null || worker == null) {
             return;
         }
