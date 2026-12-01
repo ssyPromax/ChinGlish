@@ -57,6 +57,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public class MainActivity extends Activity {
     private static final int MAX_CONTEXT_MESSAGES = 16;
@@ -67,6 +69,18 @@ public class MainActivity extends Activity {
     private static final int UPDATE_NOTIFICATION_ID = 1400;
     private static final int REQUEST_POST_NOTIFICATIONS = 1001;
     private static final long UPDATE_CHECK_INTERVAL_MS = 12L * 60L * 60L * 1000L;
+    private static final Pattern ENGLISH_WORD =
+            Pattern.compile("[A-Za-z][A-Za-z'’\\-]{1,}");
+    private static final String[] ENGLISH_STOP_WORDS = {
+            "a", "an", "the", "to", "of", "in", "on", "at", "for", "from", "by", "with",
+            "and", "or", "but", "is", "are", "was", "were", "be", "been", "being",
+            "this", "that", "these", "those", "it", "its", "as", "if", "then", "than",
+            "so", "such", "one", "two", "three", "four", "five", "used", "use", "also",
+            "see", "variant", "old", "surname", "cl", "classifier", "lit", "fig", "etc",
+            "sb", "sth", "same", "kind", "part", "make", "made", "into", "about", "over",
+            "under", "up", "down", "out", "off", "not", "no", "yes", "can", "may", "will",
+            "would", "should", "could", "have", "has", "had", "do", "does", "did"
+    };
 
     private static final String SYSTEM_PROMPT =
             "你是「ChinGlish」App 里的中英双语词典与语言学习助手。用户先用完全离线的本地词典查词，"
@@ -710,9 +724,90 @@ public class MainActivity extends Activity {
             def.setTextSize(13);
             def.setLineSpacing(dp(2), 1f);
             card.addView(def);
+
+            List<String> englishWords = clickableEnglishWords(entry.definition);
+            if (!englishWords.isEmpty()) {
+                LinearLayout englishRow = new LinearLayout(this);
+                englishRow.setOrientation(LinearLayout.HORIZONTAL);
+                englishRow.setGravity(Gravity.CENTER_VERTICAL);
+                englishRow.setPadding(0, dp(8), 0, 0);
+
+                TextView englishLabel = new TextView(this);
+                englishLabel.setText(R.string.english_words);
+                englishLabel.setTextColor(getColor(R.color.muted));
+                englishLabel.setTextSize(11);
+                LinearLayout.LayoutParams labelParams = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT);
+                labelParams.setMarginEnd(dp(6));
+                englishRow.addView(englishLabel, labelParams);
+
+                HorizontalScrollView englishScroll = new HorizontalScrollView(this);
+                englishScroll.setHorizontalScrollBarEnabled(false);
+                englishScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+                LinearLayout englishChips = new LinearLayout(this);
+                englishChips.setOrientation(LinearLayout.HORIZONTAL);
+                for (final String word : englishWords) {
+                    TextView chip = new TextView(this);
+                    chip.setText(word);
+                    chip.setTextColor(getColor(R.color.accent));
+                    chip.setTextSize(12);
+                    chip.setBackgroundResource(R.drawable.bg_chip);
+                    chip.setPadding(dp(10), dp(5), dp(10), dp(5));
+                    chip.setClickable(true);
+                    chip.setFocusable(true);
+                    LinearLayout.LayoutParams chipParams = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT);
+                    chipParams.setMarginEnd(dp(6));
+                    chip.setLayoutParams(chipParams);
+                    chip.setOnClickListener(new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            recordHistoryNow(word);
+                            input.setText(word);
+                            input.setSelection(input.getText().length());
+                            input.requestFocus();
+                        }
+                    });
+                    englishChips.addView(chip);
+                }
+                englishScroll.addView(englishChips);
+                englishRow.addView(englishScroll, new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                card.addView(englishRow);
+            }
         }
         lookupPanel.addView(card);
         lookupPanel.setVisibility(View.VISIBLE);
+    }
+
+    /** Extracts a few English gloss words from a CC-CEDICT definition. */
+    private static List<String> clickableEnglishWords(String definition) {
+        List<String> result = new ArrayList<>();
+        if (definition == null || definition.isEmpty()) {
+            return result;
+        }
+        String clean = definition.replaceAll("\\[[^\\]]*\\]", " ");
+        Matcher matcher = ENGLISH_WORD.matcher(clean);
+        while (matcher.find() && result.size() < 6) {
+            String word = matcher.group();
+            if (word.length() < 2) {
+                continue;
+            }
+            String lower = word.toLowerCase(Locale.ROOT);
+            boolean stop = false;
+            for (String stopWord : ENGLISH_STOP_WORDS) {
+                if (stopWord.equals(lower)) {
+                    stop = true;
+                    break;
+                }
+            }
+            if (!stop && !result.contains(word)) {
+                result.add(word);
+            }
+        }
+        return result;
     }
 
     private void showZhSuggestions(final List<DictionaryDb.ZhEntry> entries) {
@@ -1428,7 +1523,7 @@ public class MainActivity extends Activity {
         try {
             return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
         } catch (Exception ignored) {
-            return "1.4.5";
+            return "1.4.6";
         }
     }
 

@@ -29,6 +29,7 @@
     <string name="local_dictionary">本地词典</string>
     <string name="local_dictionary_offline">本地词典 · 离线</string>
     <string name="chinese_dictionary">汉英反查</string>
+    <string name="english_words">英文</string>
     <string name="suggestions">相近词条</string>
     <string name="sentence_hint">本地词典只收单词，整句交给 DeepSeek 处理。</string>
     <string name="thinking">正在思考…</string>
