@@ -1,4 +1,4 @@
-# ChinGlish 1.4.7
+# ChinGlish 1.4.8
 
 > 一个无广告的安卓「离线中英词典 + DeepSeek 深度问答」小工具。
 > 最低 Android 8.0（minSdk 26）。
@@ -8,12 +8,13 @@
 >
 > 显示名 **ChinGlish**；包名 `com.ciwen.app`。可直接覆盖安装旧版并保留数据。
 
-## 本版改动（1.4.7）
+## 本版改动（1.4.8）
 
 - **关于界面与 List 统一风格**：图标 + 名称 + 版本号 + 介绍 + GitHub 链接 + 检查更新/立即更新/查看 Release + 关闭，深浅色一致。
 - **应用内自动更新**：发现新版后点「立即更新」，App 自己下载 APK → 校验包名 / 版本号 / 签名 → 调起系统安装界面，确认即覆盖安装并保留数据；首次需要允许一次「安装未知应用」。商店渠道不显示任何更新入口。
 - **首次启动询问权限**：弹窗说明国产系统限制后台，可一键开启通知权限、跳转「自启动」设置；菜单里新增「权限与自启动」入口，支持「不再提示」。
-- 版本号：versionCode 15 / versionName 1.4.7。
+- 下载时显示百分比进度；从「安装未知应用」设置返回后直接复用已下载的安装包，不会重复下载。
+- 版本号：versionCode 16 / versionName 1.4.8。
 
 ![关于（深色）](docs/v14_7_about.png)
 
@@ -102,7 +103,7 @@
 
 ## 安装
 
-1. 从 [Releases](https://github.com/ssyPromax/ChinGlish/releases/latest) 下载 `chinglish-1.4.7.apk`。
+1. 从 [Releases](https://github.com/ssyPromax/ChinGlish/releases/latest) 下载 `chinglish-1.4.8.apk`。
 2. 传到手机后点开安装；系统提示「安装未知应用」时允许。
 3. 首次启动会把内置词典解压到 App 私有目录（约 25 MB，通常几秒）。
 4. 点击顶部「未配置 DeepSeek · 点此填写 API Key」，或 **⋮ → 设置 DeepSeek**：
@@ -155,7 +156,7 @@
 - 流式回答时按钮变方形停止键、结束后恢复（本地 SSE mock）；
 - 词条详解请求内容：确认发给 DeepSeek 的 prompt 包含 `单词 / 音标 / 词形变化`、词性例句、固定搭配、易错点、近反义词等约束；
 - 分享/划词入口、设置对话框、生词本、查询历史、401 错误提示；
-- 关于页、GitHub 仓库按钮、检查更新（发布 `v1.4.7` 后）；
+- 关于页、GitHub 仓库按钮、检查更新（发布 `v1.4.8` 后）；
 - 更新通知：安装 1.4.4 后构造临时 Release `v9.9.9`，App 启动成功弹出「发现新版本」通知，点击目标为下载页；测试后已删除临时 Release/tag。
 
 **未验证**：真机 TTS、桌面小组件实际添加、真实 API Key 的成功回答与最终排版。
@@ -199,10 +200,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/build_apk.ps1
 
 ## 校验
 
-`chinglish-1.4.7.apk` 的 SHA-256：
+`chinglish-1.4.8.apk` 的 SHA-256：
 
 ```
-8671E86FFA19FFBD9FC04A62955161808E57B97853D074E333C37674725CE396
+A26CF998446E3D7C8D7B7E2797BD436AE347B3A94B1A70F07792361DD0035778
 ```
 
 ## 后续可加

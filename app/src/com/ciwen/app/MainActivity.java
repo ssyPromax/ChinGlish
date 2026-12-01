@@ -1647,7 +1647,21 @@ public class MainActivity extends Activity {
                 final File apk = new File(apkDir, "update.apk");
                 String error = null;
                 try {
-                    downloadApk(info.downloadUrl, apk);
+                    // 已经下载并校验过（例如刚从「安装未知应用」设置返回）就不再重复下载
+                    if (apk.exists() && verifyUpdateApk(apk) == null) {
+                        handler.post(new Runnable() {
+                            @Override
+                            public void run() {
+                                status.setTextColor(getColor(R.color.muted));
+                                status.setText(R.string.about_download_done);
+                                updateButton.setEnabled(true);
+                                launchInstaller(apk, status, updateButton);
+                            }
+                        });
+                        return;
+                    }
+                    apk.delete();
+                    downloadApk(info.downloadUrl, apk, status);
                     error = verifyUpdateApk(apk);
                 } catch (Exception e) {
                     error = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
@@ -1671,7 +1685,7 @@ public class MainActivity extends Activity {
         });
     }
 
-    private void downloadApk(String url, File target) throws IOException {
+    private void downloadApk(String url, File target, final TextView status) throws IOException {
         File parent = target.getParentFile();
         if (parent != null && !parent.exists()) {
             parent.mkdirs();
@@ -1692,10 +1706,26 @@ public class MainActivity extends Activity {
             }
             InputStream in = connection.getInputStream();
             FileOutputStream out = new FileOutputStream(target);
+            long total = connection.getContentLength();
+            long done = 0;
+            int lastPercent = -5;
             byte[] buffer = new byte[8192];
             int read;
             while ((read = in.read(buffer)) > 0) {
                 out.write(buffer, 0, read);
+                done += read;
+                if (total > 0) {
+                    final int percent = (int) (done * 100 / total);
+                    if (percent >= lastPercent + 5 || percent == 100) {
+                        lastPercent = percent;
+                        handler.post(new Runnable() {
+                            @Override
+                            public void run() {
+                                status.setText(getString(R.string.about_download_progress, percent));
+                            }
+                        });
+                    }
+                }
             }
             out.close();
             in.close();
