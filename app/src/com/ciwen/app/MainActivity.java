@@ -12,7 +12,9 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.content.pm.Signature;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -22,6 +24,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.provider.Settings;
 import android.speech.tts.TextToSpeech;
 import android.text.Editable;
 import android.text.TextUtils;
@@ -47,10 +50,15 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -146,6 +154,9 @@ public class MainActivity extends Activity {
     private boolean pendingAutoKeyboard;
     private Runnable pendingHistory;
     private UpdateInfo pendingNotificationUpdate;
+    private UpdateInfo pendingInAppUpdate;
+    private AlertDialog permissionGuideDialog;
+    private TextView permissionGuideStatus;
 
     @Override
     protected void attachBaseContext(Context newBase) {
@@ -181,6 +192,16 @@ public class MainActivity extends Activity {
             pendingAutoKeyboard = true;
             input.requestFocus();
         }
+
+        handler.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                if (!isFinishing() && settings != null && !settings.isPermissionGuideShown()) {
+                    settings.setPermissionGuideShown(true);
+                    showPermissionGuide();
+                }
+            }
+        }, 700);
     }
 
     @Override
@@ -1387,6 +1408,7 @@ public class MainActivity extends Activity {
         PopupMenu popup = new PopupMenu(this, btnMore);
         popup.getMenu().add(0, 4, 1, getString(R.string.settings));
         popup.getMenu().add(0, 5, 2, getString(R.string.about));
+        popup.getMenu().add(0, 6, 3, getString(R.string.permission_menu));
         popup.setOnMenuItemClickListener(new PopupMenu.OnMenuItemClickListener() {
             @Override
             public boolean onMenuItemClick(MenuItem item) {
@@ -1396,6 +1418,9 @@ public class MainActivity extends Activity {
                         return true;
                     case 5:
                         showAboutDialog();
+                        return true;
+                    case 6:
+                        showPermissionGuide();
                         return true;
                     default:
                         return false;
@@ -1490,33 +1515,343 @@ public class MainActivity extends Activity {
     }
 
     private void showAboutDialog() {
-        StringBuilder message = new StringBuilder("ChinGlish ").append(getVersionName())
-                .append("\n\n").append(getString(R.string.about_text));
+        View content = LayoutInflater.from(this).inflate(R.layout.dialog_about, null);
+        final AlertDialog dialog = new AlertDialog.Builder(this).setView(content).create();
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setBackgroundDrawableResource(R.drawable.bg_dialog);
+        }
+
+        TextView versionView = content.findViewById(R.id.about_version);
+        versionView.setText(getString(R.string.about_version_fmt, getVersionName()));
+
+        StringBuilder message = new StringBuilder(getString(R.string.about_text));
         if (dictReady) {
             message.append("\n\n本地词条：").append(dict.getWordCount())
                     .append("（英汉） / ").append(dict.getZhCount()).append("（汉英）");
         }
-        message.append("\n\n").append(GITHUB_REPO_URL);
-        AlertDialog.Builder builder = new AlertDialog.Builder(this)
-                .setTitle(getString(R.string.about) + " " + getString(R.string.app_name))
-                .setMessage(message.toString())
-                .setNeutralButton(R.string.github_repo, new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface dialog, int which) {
-                        openUrl(GITHUB_REPO_URL);
-                    }
-                })
-                .setNegativeButton(R.string.close, null);
-        // 商店渠道由应用商店负责更新，不提供应用内检查更新入口。
-        if (BuildFlags.SELF_UPDATE) {
-            builder.setPositiveButton(R.string.check_update, new DialogInterface.OnClickListener() {
-                @Override
-                public void onClick(DialogInterface dialog, int which) {
-                    checkForUpdates();
-                }
-            });
+        TextView body = content.findViewById(R.id.about_body);
+        body.setText(message.toString());
+
+        TextView link = content.findViewById(R.id.about_link);
+        link.setText(GITHUB_REPO_URL);
+        link.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                openUrl(GITHUB_REPO_URL);
+            }
+        });
+        content.findViewById(R.id.about_close).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                dialog.dismiss();
+            }
+        });
+
+        final TextView status = content.findViewById(R.id.about_status);
+        final Button check = content.findViewById(R.id.about_check);
+        final Button update = content.findViewById(R.id.about_update);
+        final View updateActions = content.findViewById(R.id.about_update_actions);
+        final TextView release = content.findViewById(R.id.about_release);
+
+        if (!BuildFlags.SELF_UPDATE) {
+            check.setVisibility(View.GONE);
+            status.setVisibility(View.GONE);
         }
-        showStyledDialog(builder);
+
+        check.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                check.setEnabled(false);
+                status.setVisibility(View.VISIBLE);
+                status.setTextColor(getColor(R.color.muted));
+                status.setText(R.string.about_checking);
+                worker.execute(new Runnable() {
+                    @Override
+                    public void run() {
+                        final UpdateInfo info = fetchLatestRelease();
+                        handler.post(new Runnable() {
+                            @Override
+                            public void run() {
+                                onAboutCheckResult(dialog, info, status, check, updateActions);
+                            }
+                        });
+                    }
+                });
+            }
+        });
+
+        update.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                startInAppUpdate(status, update);
+            }
+        });
+        release.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                openUrl(GITHUB_REPO_URL + "/releases/latest");
+            }
+        });
+
+        dialog.show();
+        if (dialog.getWindow() != null) {
+            int width = (int) (getResources().getDisplayMetrics().widthPixels * 0.88f);
+            dialog.getWindow().setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+    }
+
+    private void onAboutCheckResult(AlertDialog dialog, UpdateInfo info, TextView status,
+                                    Button check, View updateActions) {
+        if (dialog == null || !dialog.isShowing()) {
+            return;
+        }
+        check.setEnabled(true);
+        status.setVisibility(View.VISIBLE);
+        if (info == null || info.error != null) {
+            pendingInAppUpdate = null;
+            status.setTextColor(getColor(R.color.danger));
+            status.setText(getString(R.string.about_check_failed,
+                    info == null ? "未知错误" : info.error));
+            updateActions.setVisibility(View.GONE);
+            return;
+        }
+        String latest = info.version.replaceFirst("^[vV]", "");
+        String current = getVersionName();
+        if (compareVersions(latest, current) > 0) {
+            pendingInAppUpdate = info;
+            status.setTextColor(getColor(R.color.accent));
+            status.setText(getString(R.string.about_new_version, latest));
+            updateActions.setVisibility(View.VISIBLE);
+        } else {
+            pendingInAppUpdate = null;
+            status.setTextColor(getColor(R.color.muted));
+            status.setText(R.string.about_latest);
+            updateActions.setVisibility(View.GONE);
+        }
+    }
+
+    /** 应用内更新：下载到缓存 → 校验包名/版本/签名 → 调系统安装器。 */
+    private void startInAppUpdate(final TextView status, final Button updateButton) {
+        final UpdateInfo info = pendingInAppUpdate;
+        if (info == null) {
+            return;
+        }
+        status.setVisibility(View.VISIBLE);
+        status.setTextColor(getColor(R.color.muted));
+        status.setText(R.string.about_downloading);
+        updateButton.setEnabled(false);
+        worker.execute(new Runnable() {
+            @Override
+            public void run() {
+                File apkDir = new File(getCacheDir(), UpdateFileProvider.UPDATE_DIR);
+                final File apk = new File(apkDir, "update.apk");
+                String error = null;
+                try {
+                    downloadApk(info.downloadUrl, apk);
+                    error = verifyUpdateApk(apk);
+                } catch (Exception e) {
+                    error = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+                }
+                final String finalError = error;
+                handler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (finalError != null) {
+                            status.setTextColor(getColor(R.color.danger));
+                            status.setText(getString(R.string.about_install_failed, finalError));
+                            updateButton.setEnabled(true);
+                            return;
+                        }
+                        status.setTextColor(getColor(R.color.muted));
+                        status.setText(R.string.about_download_done);
+                        launchInstaller(apk, status, updateButton);
+                    }
+                });
+            }
+        });
+    }
+
+    private void downloadApk(String url, File target) throws IOException {
+        File parent = target.getParentFile();
+        if (parent != null && !parent.exists()) {
+            parent.mkdirs();
+        }
+        if (target.exists()) {
+            target.delete();
+        }
+        HttpURLConnection connection = null;
+        try {
+            connection = (HttpURLConnection) new URL(url).openConnection();
+            connection.setConnectTimeout(15000);
+            connection.setReadTimeout(30000);
+            connection.setInstanceFollowRedirects(true);
+            connection.setRequestProperty("User-Agent", "ChinGlish");
+            int code = connection.getResponseCode();
+            if (code != HttpURLConnection.HTTP_OK) {
+                throw new IOException("HTTP " + code);
+            }
+            InputStream in = connection.getInputStream();
+            FileOutputStream out = new FileOutputStream(target);
+            byte[] buffer = new byte[8192];
+            int read;
+            while ((read = in.read(buffer)) > 0) {
+                out.write(buffer, 0, read);
+            }
+            out.close();
+            in.close();
+        } finally {
+            if (connection != null) {
+                connection.disconnect();
+            }
+        }
+    }
+
+    private String verifyUpdateApk(File apk) {
+        try {
+            PackageManager pm = getPackageManager();
+            PackageInfo current = pm.getPackageInfo(getPackageName(), PackageManager.GET_SIGNATURES);
+            PackageInfo archive = pm.getPackageArchiveInfo(apk.getAbsolutePath(),
+                    PackageManager.GET_ACTIVITIES | PackageManager.GET_SIGNATURES);
+            if (archive == null) {
+                return "无法解析安装包";
+            }
+            if (!getPackageName().equals(archive.packageName)) {
+                return "包名不一致";
+            }
+            if (archive.versionCode <= current.versionCode) {
+                return "版本号没有提升";
+            }
+            if (!sameSignatures(current, archive)) {
+                return "签名不一致";
+            }
+            return null;
+        } catch (Exception e) {
+            return e.getClass().getSimpleName();
+        }
+    }
+
+    private static boolean sameSignatures(PackageInfo a, PackageInfo b) {
+        try {
+            if (a.signatures == null || b.signatures == null
+                    || a.signatures.length == 0 || b.signatures.length == 0) {
+                return false;
+            }
+            List<String> left = signatureHashes(a.signatures);
+            List<String> right = signatureHashes(b.signatures);
+            return left.size() == right.size() && left.containsAll(right);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private static List<String> signatureHashes(Signature[] signatures) throws Exception {
+        List<String> hashes = new ArrayList<>();
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        for (Signature signature : signatures) {
+            byte[] hash = digest.digest(signature.toByteArray());
+            StringBuilder builder = new StringBuilder();
+            for (byte item : hash) {
+                builder.append(String.format(Locale.US, "%02x", item));
+            }
+            hashes.add(builder.toString());
+        }
+        return hashes;
+    }
+
+    private void launchInstaller(File apk, TextView status, Button updateButton) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                && !getPackageManager().canRequestPackageInstalls()) {
+            status.setTextColor(getColor(R.color.danger));
+            status.setText(R.string.about_install_permission);
+            updateButton.setEnabled(true);
+            try {
+                startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:" + getPackageName())));
+            } catch (Exception ignored) {
+            }
+            return;
+        }
+        Uri uri = UpdateFileProvider.uriFor(apk.getName());
+        Intent intent = new Intent(Intent.ACTION_VIEW)
+                .setDataAndType(uri, "application/vnd.android.package-archive")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            grantUriPermission("com.android.packageinstaller", uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            grantUriPermission("com.google.android.packageinstaller", uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        } catch (Exception ignored) {
+        }
+        try {
+            startActivity(intent);
+        } catch (Exception e) {
+            status.setTextColor(getColor(R.color.danger));
+            status.setText(R.string.about_no_installer);
+            updateButton.setEnabled(true);
+        }
+    }
+
+    /** 首次启动询问通知权限与自启动；菜单里也能随时打开。 */
+    private void showPermissionGuide() {
+        View content = LayoutInflater.from(this).inflate(R.layout.dialog_permissions, null);
+        final AlertDialog dialog = new AlertDialog.Builder(this).setView(content).create();
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setBackgroundDrawableResource(R.drawable.bg_dialog);
+        }
+        final TextView status = content.findViewById(R.id.permission_status);
+        permissionGuideDialog = dialog;
+        permissionGuideStatus = status;
+        refreshPermissionGuideStatus();
+        content.findViewById(R.id.permission_notification).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                        && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                        != PackageManager.PERMISSION_GRANTED) {
+                    requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},
+                            REQUEST_POST_NOTIFICATIONS);
+                } else {
+                    RomSettings.openNotificationSettings(MainActivity.this);
+                }
+            }
+        });
+        content.findViewById(R.id.permission_autostart).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                RomSettings.openAutoStart(MainActivity.this);
+            }
+        });
+        content.findViewById(R.id.permission_dont_show).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                settings.setPermissionGuideShown(true);
+                dialog.dismiss();
+            }
+        });
+        content.findViewById(R.id.permission_ok).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                dialog.dismiss();
+            }
+        });
+        dialog.show();
+        if (dialog.getWindow() != null) {
+            int width = (int) (getResources().getDisplayMetrics().widthPixels * 0.88f);
+            dialog.getWindow().setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+    }
+
+    private void refreshPermissionGuideStatus() {
+        if (permissionGuideStatus == null) {
+            return;
+        }
+        boolean granted = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU
+                || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                == PackageManager.PERMISSION_GRANTED;
+        permissionGuideStatus.setText(granted
+                ? R.string.permission_status_on
+                : R.string.permission_status_off);
+        permissionGuideStatus.setTextColor(getColor(granted ? R.color.accent : R.color.danger));
     }
 
     private String getVersionName() {
@@ -1639,6 +1974,7 @@ public class MainActivity extends Activity {
         if (requestCode != REQUEST_POST_NOTIFICATIONS) {
             return;
         }
+        refreshPermissionGuideStatus();
         if (grantResults.length > 0
                 && grantResults[0] == PackageManager.PERMISSION_GRANTED
                 && pendingNotificationUpdate != null) {

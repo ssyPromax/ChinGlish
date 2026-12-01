@@ -30,3 +30,6 @@ tools/sdkmanager_list.txt
 
 # Stray UI backups
 .ui-backup/
+
+# Local source backups
+.backup-*/

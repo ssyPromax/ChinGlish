@@ -80,4 +80,26 @@
     <string name="answer_empty">（没有返回内容）</string>
     <string name="error_prefix">⚠ </string>
     <string name="retry_hint">点发送重试</string>
+    <string name="update_now">立即更新</string>
+    <string name="view_release">查看 Release</string>
+    <string name="about_version_fmt">版本 %1$s</string>
+    <string name="about_checking">检查中…</string>
+    <string name="about_latest">已是最新版本</string>
+    <string name="about_new_version">有新版 %1$s</string>
+    <string name="about_check_failed">检查失败：%1$s</string>
+    <string name="about_downloading">正在下载安装包…</string>
+    <string name="about_download_done">下载完成，请在系统安装界面点「安装」</string>
+    <string name="about_install_failed">安装包校验失败：%1$s</string>
+    <string name="about_install_permission">需要允许「安装未知应用」才能更新</string>
+    <string name="about_no_installer">没有找到系统安装器</string>
+    <string name="permission_menu">权限与自启动</string>
+    <string name="permission_title">让提醒准时送达</string>
+    <string name="permission_body">小米、华为、荣耀、OPPO、vivo 等系统会限制后台，App 被清理后可能收不到更新提醒。请确认：</string>
+    <string name="permission_status_on">通知权限：已开启</string>
+    <string name="permission_status_off">通知权限：未开启</string>
+    <string name="permission_hint">自启动通常在「设置 → 应用 → ChinGlish → 权限 / 电池 → 自启动、后台运行、允许后台活动」里。</string>
+    <string name="permission_enable_notification">开启通知</string>
+    <string name="permission_open_autostart">去设置自启动</string>
+    <string name="permission_dont_show">不再提示</string>
+    <string name="permission_ok">知道了</string>
 </resources>

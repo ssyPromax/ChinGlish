@@ -21,6 +21,7 @@ public class SettingsStore {
     private static final String K_DARK_MODE = "dark_mode";
     private static final String K_LAST_UPDATE_CHECK = "last_update_check";
     private static final String K_LAST_NOTIFIED_UPDATE = "last_notified_update";
+    private static final String K_PERMISSION_GUIDE_SHOWN = "permission_guide_shown";
 
     private final SharedPreferences prefs;
 
@@ -47,6 +48,14 @@ public class SettingsStore {
 
     public void setLastUpdateCheck(long millis) {
         prefs.edit().putLong(K_LAST_UPDATE_CHECK, millis).apply();
+    }
+
+    public boolean isPermissionGuideShown() {
+        return prefs.getBoolean(K_PERMISSION_GUIDE_SHOWN, false);
+    }
+
+    public void setPermissionGuideShown(boolean shown) {
+        prefs.edit().putBoolean(K_PERMISSION_GUIDE_SHOWN, shown).apply();
     }
 
     public String getLastNotifiedUpdate() {
