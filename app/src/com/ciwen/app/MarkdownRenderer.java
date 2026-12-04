@@ -13,7 +13,7 @@ import android.text.style.UnderlineSpan;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** A deliberately small Markdown renderer for streaming chat answers. */
+/** Small Markdown renderer that also colours headings, bold text and list markers. */
 public final class MarkdownRenderer {
     private static final Pattern INLINE = Pattern.compile(
             "`([^`]+)`"
@@ -23,12 +23,14 @@ public final class MarkdownRenderer {
 
     private static final Pattern HEADER = Pattern.compile("^(#{1,4})\\s+(.*)$");
     private static final Pattern BULLET = Pattern.compile("^\\s*[-*+]\\s+(.*)$");
+    private static final Pattern ORDERED = Pattern.compile("^\\s*(\\d+)[.)、]\\s+(.*)$");
 
     private MarkdownRenderer() {
     }
 
     public static CharSequence render(String markdown, int codeBg, int codeFg,
-                                      int linkFg, int quoteFg, int ruleFg) {
+                                      int linkFg, int quoteFg, int ruleFg,
+                                      int headingFg, int boldFg, int bulletFg) {
         SpannableStringBuilder out = new SpannableStringBuilder();
         if (markdown == null || markdown.isEmpty()) {
             return out;
@@ -78,10 +80,14 @@ public final class MarkdownRenderer {
             }
             if (trimmed.startsWith("> ")) {
                 int start = out.length();
-                out.append(trimmed.substring(2).trim());
+                out.append("│  ");
                 out.setSpan(new ForegroundColorSpan(quoteFg), start, out.length(),
                         Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                out.setSpan(new StyleSpan(Typeface.ITALIC), start, out.length(),
+                int bodyStart = out.length();
+                out.append(trimmed.substring(2).trim());
+                out.setSpan(new ForegroundColorSpan(quoteFg), bodyStart, out.length(),
+                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                out.setSpan(new StyleSpan(Typeface.ITALIC), bodyStart, out.length(),
                         Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                 out.append('\n');
                 continue;
@@ -94,28 +100,50 @@ public final class MarkdownRenderer {
                 out.append(header.group(2).trim());
                 out.setSpan(new StyleSpan(Typeface.BOLD), start, out.length(),
                         Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                out.setSpan(new RelativeSizeSpan(level == 1 ? 1.28f : level == 2 ? 1.16f : 1.08f),
-                        start, out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                out.setSpan(new ForegroundColorSpan(headingFg), start, out.length(),
+                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                float scale = level == 1 ? 1.35f : level == 2 ? 1.22f
+                        : level == 3 ? 1.12f : 1.04f;
+                out.setSpan(new RelativeSizeSpan(scale), start, out.length(),
+                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                 out.append('\n');
                 continue;
             }
 
             Matcher bullet = BULLET.matcher(line);
             if (bullet.matches()) {
+                int start = out.length();
                 out.append("•  ");
-                appendInline(out, bullet.group(1), codeBg, codeFg, linkFg);
+                out.setSpan(new ForegroundColorSpan(bulletFg), start, out.length(),
+                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                out.setSpan(new StyleSpan(Typeface.BOLD), start, out.length(),
+                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                appendInline(out, bullet.group(1), codeBg, codeFg, linkFg, boldFg);
                 out.append('\n');
                 continue;
             }
 
-            appendInline(out, line, codeBg, codeFg, linkFg);
+            Matcher ordered = ORDERED.matcher(line);
+            if (ordered.matches()) {
+                int start = out.length();
+                out.append(ordered.group(1)).append(".  ");
+                out.setSpan(new ForegroundColorSpan(bulletFg), start, out.length(),
+                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                out.setSpan(new StyleSpan(Typeface.BOLD), start, out.length(),
+                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                appendInline(out, ordered.group(2), codeBg, codeFg, linkFg, boldFg);
+                out.append('\n');
+                continue;
+            }
+
+            appendInline(out, line, codeBg, codeFg, linkFg, boldFg);
             out.append('\n');
         }
         return out;
     }
 
     private static void appendInline(SpannableStringBuilder out, String line,
-                                     int codeBg, int codeFg, int linkFg) {
+                                     int codeBg, int codeFg, int linkFg, int boldFg) {
         Matcher matcher = INLINE.matcher(line);
         int last = 0;
         while (matcher.find()) {
@@ -135,6 +163,8 @@ public final class MarkdownRenderer {
                 int start = out.length();
                 out.append(matcher.group(2));
                 out.setSpan(new StyleSpan(Typeface.BOLD), start, out.length(),
+                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                out.setSpan(new ForegroundColorSpan(boldFg), start, out.length(),
                         Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             } else if (matcher.group(3) != null) {
                 int start = out.length();

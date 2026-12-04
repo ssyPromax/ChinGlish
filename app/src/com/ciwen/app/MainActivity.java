@@ -148,6 +148,7 @@ public class MainActivity extends Activity {
 
     private boolean streaming;
     private boolean receivedContent;
+    private boolean wordDetailReply;
     private TextView streamingBubble;
     private StringBuilder streamingText;
     private long lastScrollAt;
@@ -1095,7 +1096,7 @@ public class MainActivity extends Activity {
         }
         if (isPlainWord(raw)) {
             recordHistoryNow(raw);
-            sendPrompt(shorten(raw, 32), wordDetailPrompt(raw));
+            sendPrompt(shorten(raw, 32), wordDetailPrompt(raw), true);
         } else if (shouldAnalyzeSentence(raw)) {
             recordHistoryNow(raw);
             sendPrompt("整句 · " + shorten(raw, 26), sentenceAnalysisPrompt(raw));
@@ -1181,6 +1182,10 @@ public class MainActivity extends Activity {
     }
 
     private void sendPrompt(String display, String prompt) {
+        sendPrompt(display, prompt, false);
+    }
+
+    private void sendPrompt(String display, String prompt, boolean wordDetail) {
         if (streaming) {
             toast("正在回答，先点停止或等它说完");
             return;
@@ -1193,6 +1198,7 @@ public class MainActivity extends Activity {
             showSettingsDialog();
             return;
         }
+        wordDetailReply = wordDetail;
         addChatBubble(display == null || display.isEmpty() ? "…" : display, true);
 
         conversation.add(new ChatMessage(ChatMessage.ROLE_USER, prompt));
@@ -1212,7 +1218,7 @@ public class MainActivity extends Activity {
         streaming = true;
         receivedContent = false;
         streamingText = new StringBuilder();
-        streamingBubble = addChatBubble("…", false);
+        streamingBubble = addChatBubble(getString(R.string.generating), false);
         streamingBubble.setTextColor(getColor(R.color.muted));
         updateSendButton();
         scrollToBottom(true);
@@ -1227,13 +1233,9 @@ public class MainActivity extends Activity {
                         if (content != null && !content.isEmpty()) {
                             receivedContent = true;
                             streamingText.append(content);
-                            streamingBubble.setTextColor(getColor(R.color.text));
-                            streamingBubble.setText(renderMarkdown(streamingText.toString()));
-                            scrollToBottom(false);
-                        } else if (!receivedContent) {
-                            streamingBubble.setTextColor(getColor(R.color.muted));
-                            streamingBubble.setText(R.string.thinking);
                         }
+                        // Deliberately do not update the bubble while streaming:
+                        // the complete answer is rendered once in onDone().
                     }
 
                     @Override
@@ -1243,12 +1245,15 @@ public class MainActivity extends Activity {
                         }
                         streaming = false;
                         String text = fullContent == null ? "" : fullContent;
+                        if (text.trim().isEmpty() && streamingText != null) {
+                            text = streamingText.toString();
+                        }
                         if (text.trim().isEmpty()) {
                             text = getString(R.string.answer_empty);
                         }
                         conversation.add(new ChatMessage(ChatMessage.ROLE_ASSISTANT, text));
                         streamingBubble.setTextColor(getColor(R.color.text));
-                        streamingBubble.setText(renderMarkdown(text));
+                        streamingBubble.setText(formatReply(text));
                         streamingBubble = null;
                         updateSendButton();
                         scrollToBottom(true);
@@ -1284,7 +1289,8 @@ public class MainActivity extends Activity {
                         if (!partial.trim().isEmpty()) {
                             conversation.add(new ChatMessage(ChatMessage.ROLE_ASSISTANT, partial));
                             if (streamingBubble != null) {
-                                streamingBubble.setText(renderMarkdown(
+                                streamingBubble.setTextColor(getColor(R.color.text));
+                                streamingBubble.setText(formatReply(
                                         partial + "\n\n" + getString(R.string.stopped)));
                             }
                         } else if (streamingBubble != null) {
@@ -1293,6 +1299,7 @@ public class MainActivity extends Activity {
                         }
                         streamingBubble = null;
                         updateSendButton();
+                        scrollToBottom(true);
                     }
                 });
     }
@@ -1888,7 +1895,7 @@ public class MainActivity extends Activity {
         try {
             return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
         } catch (Exception ignored) {
-            return "1.4.6";
+            return "1.4.9";
         }
     }
 
@@ -2231,7 +2238,22 @@ public class MainActivity extends Activity {
                 getColor(R.color.md_code_fg),
                 getColor(R.color.md_link),
                 getColor(R.color.md_quote),
-                getColor(R.color.md_rule));
+                getColor(R.color.md_rule),
+                getColor(R.color.accent),
+                getColor(R.color.accent_dark),
+                getColor(R.color.accent));
+    }
+
+    private CharSequence formatReply(String text) {
+        if (wordDetailReply) {
+            return DictionaryDetailRenderer.render(text,
+                    getColor(R.color.text),
+                    getColor(R.color.muted),
+                    getColor(R.color.accent),
+                    getColor(R.color.accent_dark),
+                    getColor(R.color.danger));
+        }
+        return renderMarkdown(text);
     }
 
     private void showKeyboard() {

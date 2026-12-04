@@ -33,6 +33,7 @@
     <string name="suggestions">相近词条</string>
     <string name="sentence_hint">本地词典只收单词，整句交给 DeepSeek 处理。</string>
     <string name="thinking">正在思考…</string>
+    <string name="generating">正在生成…</string>
     <string name="streaming">DeepSeek 正在回答…</string>
     <string name="stopped">已停止</string>
     <string name="network_error">网络错误</string>
